@@ -20,7 +20,7 @@ export function cityEnvironment(sky) {
       col *= mix(0.25,0.58,r) + 0.24 * window;
       col += tint * night * window * smoothstep(0.53,0.9,light) * 1.9;
       float strip = (1.0 - smoothstep(0.006,0.017,abs(d.y - 0.038))) * step(0.25,r);
-      col += tint * strip * (0.4 + night * 3.6);
+      col += tint * strip * (0.4 + night * 2.1);
     }
     gl_FragColor = vec4(col, 1.0);
   `);
@@ -40,7 +40,7 @@ export function asphaltMaterial(asp, wet) {
           vec2 p = vMapUv * vec2(3.6, 5.2);
           float puddles = sin(p.x + sin(p.y)) * cos(p.y + 1.8 * sin(p.x * 1.7));
           float film = smoothstep(-0.6, 0.65, puddles + 0.36 * sin(dot(p,vec2(4.13,1.83))));
-          roughnessFactor = mix(0.45, 0.115, film);
+          roughnessFactor = mix(0.39, 0.185, film);
           diffuseColor.rgb *= 1.12 - film * 0.39;
         }
       `);

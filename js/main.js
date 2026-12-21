@@ -252,7 +252,7 @@ function applyEnvironment(force = false) {
   shared.uWet.value = wet;
   if (wm) {
     wm.road.bumpScale = lerp(0.42, 0.12, wet);
-    for (const m of [wm.road, wm.parking]) { m.roughness = lerp(0.9, 0.3, wet); m.color.setScalar(lerp(m === wm.road ? 1 : 0.66, 0.6, wet)); m.envMapIntensity = lerp(1, 1.8, wet); }
+    for (const m of [wm.road, wm.parking]) { m.roughness = lerp(0.9, 0.3, wet); m.color.setScalar(lerp(m === wm.road ? 1 : 0.66, 0.6, wet)); m.envMapIntensity = lerp(1, 1.28, wet); }
     for (const m of [wm.walk, wm.lot]) m.roughness = lerp(0.85, 0.45, wet);
     for (const m of [wm.white, wm.yellow]) m.roughness = lerp(0.7, 0.35, wet);
   }
