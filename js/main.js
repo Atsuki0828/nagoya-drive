@@ -414,6 +414,8 @@ function toggleMenu() {
   if (!S.menu) {
     if (previewBus) previewBus.group.visible = false;
     player.group.visible = true;
+    player.group.rotation.set(0, player.yaw, 0); player.group.rotateX(-player.slope);
+    turn = null; showcase.classList.remove('dragging');
     camera.clearViewOffset(); camera.fov = 60; resize(); camInit = false;
   }
   if (S.menu) { previewAngle = 0.72; $('tod').value = S.tod; $('todv').textContent = fmtT(S.tod); }
@@ -875,10 +877,13 @@ function preview() {
     previewBus = new PlayerCar(scene, mats, fx);
     previewBus.build('bus'); previewBus.place(player.x, player.z, player.yaw, player.y);
     previewBus.paint.color.set(0xf3f2ec);
+    const shadow = player.contact.clone();
+    shadow.scale.set(previewBus.sp.W * 1.45, previewBus.sp.L * 1.25, 1);
+    previewBus.group.add(shadow);
   }
   if (previewBus) previewBus.group.visible = busView;
   player.group.visible = !busView;
-  $('selection').hidden = busView || S.started;
+  if ($('selection').hidden !== (busView || S.started)) $('selection').hidden = busView || S.started;
   const car = busView ? previewBus : player;
   car.interior.visible = false;
   const card = $('card').getBoundingClientRect();
@@ -886,7 +891,7 @@ function preview() {
   const width = vertical ? innerWidth : innerWidth - card.right;
   const height = vertical ? Math.max(110, card.top) : innerHeight;
   const compact = height < 535 || width < 415, small = width < 280 || height < 245;
-  showcase.hidden = false;
+  if (showcase.hidden) showcase.hidden = false;
   showcase.classList.toggle('stack', vertical);
   showcase.classList.toggle('compact', compact);
   showcase.classList.toggle('small', small);
@@ -902,7 +907,9 @@ function preview() {
   const usable = Math.max(90, height - foot);
   const d = Math.max(car.sp.L * 0.95, Math.max(car.sp.L * 1.3 / width, (car.height * 1.27 + car.sp.L * 0.29) / usable) *
     innerHeight / (2 * Math.tan(fov * Math.PI / 360)));
-  const yaw = car.yaw + previewAngle;
+  // カメラを街路樹の後ろへ回さず、展示中の車だけを回転。走行方向は保持する。
+  const yaw = car.yaw + 0.72;
+  car.group.rotation.set(0, yaw - previewAngle, 0);
   camera.fov = fov;
   camera.setViewOffset(innerWidth, innerHeight, -left / 2, (innerHeight - height) / 2 + foot * 0.32, innerWidth, innerHeight);
   camera.position.set(car.x - Math.sin(yaw) * d, car.y + car.height * 0.51 + d * 0.22, car.z - Math.cos(yaw) * d);
@@ -988,8 +995,10 @@ function loop() {
   const sd = S.sunDir || new THREE.Vector3(0, 1, 0);
   const tx = Math.round(player.x / 4) * 4, tz = Math.round(player.z / 4) * 4;
   sun.target.position.set(tx, player.y, tz); sun.position.set(tx + sd.x * 350, player.y + sd.y * 350, tz + sd.z * 350);
-  const fx2 = Math.sin(player.yaw), fz2 = Math.cos(player.yaw);
-  const nose = player.sp.L / 2 + 0.08;
+  const displayed = previewBus?.group.visible ? previewBus : player;
+  const lightYaw = S.menu ? displayed.yaw + 0.72 - previewAngle : player.yaw;
+  const fx2 = Math.sin(lightYaw), fz2 = Math.cos(lightYaw);
+  const nose = displayed.sp.L / 2 + 0.08;
   headL.position.set(player.x + fx2 * nose, player.y + 0.75 + player.slope * nose, player.z + fz2 * nose); headL.target.position.set(player.x + fx2 * 24, player.y + player.slope * 24, player.z + fz2 * 24);
   sky.position.copy(camera.position);
   rainU.t.value = simTime; rainU.cam.value.copy(camera.position);
@@ -1010,7 +1019,7 @@ function loop() {
   }
   fx.update(dt, glowPush);
   if (S.cam !== 1) {
-    const cs = Math.cos(player.yaw), sn = Math.sin(player.yaw), sp = player.sp, y0 = player.y;
+    const cs = Math.cos(lightYaw), sn = Math.sin(lightYaw), sp = displayed.sp, y0 = displayed.y;
     const W = (lx, ly, lz, r, g, b, s) => glowPush(player.x + lx * cs + lz * sn, y0 + ly, player.z - lx * sn + lz * cs, r, g, b, s);
     const hx = sp.W / 2 - 0.35, fz = sp.L / 2 + 0.05;
     if (night > 0.05 && !player.lightsBroken.head) { W(hx, 0.72, fz, night, night * 0.95, night * 0.85, 2.6); W(-hx, 0.72, fz, night, night * 0.95, night * 0.85, 2.6); }
