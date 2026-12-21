@@ -465,5 +465,5 @@ open('out/map/net.json', 'w').write(s)
 print('net.json', len(s) / 1e6, 'MB')
 
 import pickle
-pickle.dump(dict(nodes=nodes, edges=edges, node_h=node_h, setback=setback, clusters=clusters, edge_sig=edge_sig, edge_stop=edge_stop, deg=deg, big=big), open('data/graph.pkl', 'wb'))
+pickle.dump(dict(nodes=nodes, edges=edges, node_h=node_h, setback=setback, clusters=cl_out, edge_sig=edge_sig, edge_stop=edge_stop, deg=deg, big=big), open('data/graph.pkl', 'wb'))
 print('graph.pkl saved')
