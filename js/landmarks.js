@@ -71,13 +71,54 @@ function castleMaterials() {
     wall: new THREE.MeshStandardMaterial({ side: THREE.DoubleSide, map: wall, roughness: 0.85 }),
     stone: new THREE.MeshStandardMaterial({ side: THREE.DoubleSide, map: stone, roughness: 0.95 }),
     roof: new THREE.MeshStandardMaterial({ side: THREE.DoubleSide, map: roof, roughness: 0.55, metalness: 0.35 }),
-    gold: new THREE.MeshStandardMaterial({ side: THREE.DoubleSide, color: 0xd8a83a, roughness: 0.25, metalness: 1 }),
+    gold: new THREE.MeshStandardMaterial({ side: THREE.DoubleSide, color: 0xffbf31, roughness: 0.29, metalness: 0.65, emissive: 0x503009 }),
     dark: new THREE.MeshStandardMaterial({ side: THREE.DoubleSide, color: 0x2b2c2e, roughness: 0.8 }),
   };
 }
+// 入隅から軒先へ勾配を緩め、隅だけを跳ね上げる。各辺の端は同じ座標を共有する。
+function curvedRoof(b, P, y, w, d, top, tw, td) {
+  for (let face = 0; face < 4; face++) {
+    const at = (u, t) => {
+      const x = w + (tw - w) * t, z = d + (td - d) * t;
+      const h = y + (top - y) * (0.56 * t + 0.44 * t * t) + 0.88 * u ** 4 * (1 - t);
+      return [() => P(u*x, h, -z), () => P(x, h, u*z), () => P(-u*x, h, z), () => P(-x, h, -u*z)][face]();
+    };
+    for (let i = -6; i < 6; i++) {
+      const a = i / 6, c = (i + 1) / 6;
+      const low = p => [p[0], p[1] - 0.27, p[2]];
+      b.quad('dark', low(at(a,0)), low(at(c,0)), at(c,0), at(a,0));
+      for (let j = 0; j < 4; j++) {
+        const t = j / 4, t1 = (j + 1) / 4;
+        b.quad('roof', at(a,t), at(a,t1), at(c,t1), at(c,t), 2.5, 2.5);
+        if (i === -6) b.beam('roof', at(a,t), at(a,t1), 0.41);
+      }
+    }
+  }
+  b.quad('roof', P(-tw,top,-td), P(-tw,top,td), P(tw,top,td), P(tw,top,-td));
+}
+
+// 棟の両端の金鯱。頭から反った胴、背びれ、二股の尾へと絞る。
+function shachi(b, P, sx, x, y, scale) {
+  const p = (u,h,z) => P(sx * (x + u * scale), y + h * scale, z * scale);
+  const rings = [[0,0,0.5], [0.07,0.68,0.61], [-0.23,1.16,0.4], [-0.54,1.58,0.22], [-0.38,2.02,0.12]];
+  const point = (i,k) => {
+    const [u,h,r] = rings[i], a = Math.PI * k / 4;
+    return p(u + Math.cos(a) * r,h,Math.sin(a) * r * 0.7);
+  };
+  for (let i = 0; i < 4; i++) for (let k = 0; k < 8; k++)
+    b.quad('gold',point(i,k),point(i,k+1),point(i+1,k+1),point(i+1,k));
+  for (const side of [-1,1]) {
+    b.tri('gold',p(-0.5,1.86,0),p(-0.38 + side * 0.74,2.64,0),p(-0.21,2.22,0));
+    b.tri('gold',p(0.4,0.45,side * 0.23),p(1,0.62,0),p(0.34,0.87,side * 0.22));
+    b.tri('gold',p(0,0.58,side * 0.34),p(-0.8,1.12,side * 0.68),p(-0.35,1.08,side * 0.15));
+  }
+}
+
 // 天守を作る（tiers: [半幅, 半奥行, 階高]）
 function keep(b, cx, cz, rot, baseH, base0, base1, tiers, topH) {
   b.frustum('stone', cx, cz, rot, 0, base0[0], base0[1], baseH, base1[0], base1[1], { su: 6, sv: 6, cap: 'stone' });
+  const c = Math.cos(rot), s = Math.sin(rot);
+  const P = (x,yy,z) => [cx + x*c + z*s, yy, cz - x*s + z*c];
   let y = baseH;
   tiers.forEach(([hw, hd, th], i) => {
     const last = i === tiers.length - 1;
@@ -85,24 +126,22 @@ function keep(b, cx, cz, rot, baseH, base0, base1, tiers, topH) {
     const ov = last ? 2.6 : 2.4, top = y + th;
     if (!last) {
       const [nw, nd] = tiers[i + 1];
-      // 庇（反りの代わりに2段の錐台）
-      b.frustum('roof', cx, cz, rot, top - 1.6, hw + ov, hd + ov, top - 0.4, hw + ov * 0.45, hd + ov * 0.45, { su: 3, sv: 3 });
-      b.frustum('roof', cx, cz, rot, top - 0.4, hw + ov * 0.45, hd + ov * 0.45, top + 0.5, nw + 0.3, nd + 0.3, { su: 3, sv: 3, cap: 'roof' });
-      // 千鳥破風（各面の中央に三角の妻）
-      if (i % 2 === 0 && i > 0) {
-        const c = Math.cos(rot), s = Math.sin(rot), P = (x, yy, z) => [cx + x * c + z * s, yy, cz - x * s + z * c];
+      curvedRoof(b, P, top - 1.6, hw + ov, hd + ov, top + 0.5, nw + 0.3, nd + 0.3);
+      // 千鳥破風
+      if (i === 1 || i === 2 || tiers.length === 2) {
         for (const [nx, nz] of [[0, -1], [0, 1], [-1, 0], [1, 0]]) {
           const tx = -nz, tz = nx, half = nx ? hw : hd, side = nx ? hd : hw;
           const e = half + ov * 0.5, gw = Math.min(5, side * 0.4), e2 = e - 4.5;
           const at = (d, t, yy) => P(nx * d + tx * t, yy, nz * d + tz * t);
           const A = at(e, -gw, top - 0.7), Bp = at(e, gw, top - 0.7), T = at(e, 0, top + 2.4), In = at(e2, 0, top + 2.4), Ai = at(e2, -gw, top - 0.7), Bi = at(e2, gw, top - 0.7);
+          if ((i === 1 && nx) || (i === 2 && nz)) continue;
+          b.beam('dark', A, T, 0.3); b.beam('dark', T, Bp, 0.3);
           b.tri('wall', A, Bp, T); b.quad('roof', A, T, In, Ai, 3, 3); b.quad('roof', T, Bp, Bi, In, 3, 3);
         }
       }
     } else {
       // 最上層: 入母屋屋根
-      const c = Math.cos(rot), s = Math.sin(rot), P = (x, yy, z) => [cx + x * c + z * s, yy, cz - x * s + z * c];
-      b.frustum('roof', cx, cz, rot, top - 1.4, hw + ov, hd + ov, top + 1.2, hw + 0.6, hd + 0.4, { su: 3, sv: 3 });
+      curvedRoof(b, P, top - 1.4, hw + ov, hd + ov, top + 1.2, hw + 0.6, hd + 0.4);
       const rH = topH, ry = top + 1.2;
       // 長辺方向に棟
       const L = hw + 0.6, D = hd + 0.4;
@@ -113,7 +152,7 @@ function keep(b, cx, cz, rot, baseH, base0, base1, tiers, topH) {
       b.tri('wall', P(-L * 0.8, ry + 0.4, D * 0.5), P(-L * 0.8, ry + 0.4, -D * 0.5), P(-L * 0.62, ry + rH * 0.85, 0));
       b.beam('dark', r1, r2, 0.6);
       // 金の鯱
-      for (const r of [r1, r2]) { b.frustum('gold', r[0], r[2], rot, r[1], 0.5, 0.35, r[1] + 2.4, 0.25, 0.2, { cap: 'gold' }); }
+      for (const sx of [-1, 1]) shachi(b, P, sx, L * 0.55, ry + rH, tiers.length === 5 ? 1 : 0.66);
     }
     y = top + (last ? 0 : 0.5);
   });
@@ -127,6 +166,9 @@ function buildCastle(scene) {
   keep(b, -3068.1, -1562.9, r0, 12.5, [14.5, 10.5], [12, 8.5], [[11, 7.6, 5.4], [8.2, 5.6, 4.6]], 3.4);
   // 橋台（つなぎの石垣）
   b.frustum('stone', -3077, -1588, r0, 0, 5, 6, 10, 4, 5, { cap: 'stone', su: 6, sv: 6 });
+  b.frustum('stone', -3074, -1577, r0, 0, 5.4, 10, 11, 4, 9, { cap: 'stone', su: 6, sv: 6 });
+  b.frustum('wall', -3075, -1580, r0, 10, 3, 15, 14, 3, 15, { su: 4, sv: 4 });
+  b.frustum('roof', -3075, -1580, r0, 13.8, 4.2, 16, 16, 0.25, 14, { cap: 'roof' });
   for (const m of b.meshes(mats)) scene.add(m);
   return mats;
 }
@@ -153,8 +195,29 @@ function buildTower(scene) {
       b.beam('steel', corner(y0, i), corner(y1, j), 0.3); b.beam('steel', corner(y0, j), corner(y1, i), 0.3); // X 筋交い
     }
   }
-  // 脚元のアーチ
-  for (let i = 0; i < 4; i++) { const j = (i + 1) % 4; const a = corner(0, i), d = corner(0, j); const m = [(a[0] + d[0]) / 2, 9, (a[2] + d[2]) / 2]; b.beam('steel', corner(6, i), m, 0.6); b.beam('steel', m, corner(6, j), 0.6); }
+  // 低層のガラス張りの建物と中央の昇降路。
+  b.frustum('dark', cx, cz, rot, 0, 3.8, 3.8, 88, 1.55, 1.55);
+  b.frustum('glass', cx, cz, rot, 10.5, 14, 14, 22, 12.5, 12.5, { bottom: true, cap: 'dark' });
+  const edge = (face,w,y,t) => [P(t*w,y,-w), P(w,y,t*w), P(-t*w,y,w), P(-w,y,-t*w)][face];
+  for (let i = 0; i < 4; i++) {
+    // 曲線の脚元アーチ
+    const arch = t => edge(i, 15, 6 + 4.5 * (1 - t*t), t);
+    for (let j = -8; j < 8; j++) b.beam('steel', arch(j/8), arch((j+1)/8), 0.68);
+    // 階ごとの梁、展望窓の縦桟、展望台下の逆錐形の支え。
+    for (const [lo,hi,w0,w1,n] of [[10.5,22,14.1,12.6,14],[86.5,93.5,7.32,7.92,12],[98.5,101.5,5.72,5.72,10]]) {
+      for (let j = 0; j < n; j++) {
+        const t = 2*j/n - 1;
+        b.beam('steel', edge(i,w0,lo,t), edge(i,w1,hi,t), 0.16);
+      }
+      for (const [w,y] of [[w0,lo],[w1,hi],[(w0+w1)/2,(lo+hi)/2]])
+        b.beam('steel', edge(i,w,y,-1), edge(i,w,y,1), y === hi ? 0.54 : 0.34);
+    }
+    b.beam('steel', corner(78,i), edge(i,7.3,86.5,-1), 0.58);
+    b.beam('steel', corner(78,i), edge(i,7.3,86.5,0), 0.38);
+    for (let y = 105; y < 146; y += 10) {
+      b.beam('steel', edge(i,hw(y)+0.6,y,-1), edge(i,hw(y)+0.6,y,1), 0.32);
+    }
+  }
   // 展望台（90m スカイデッキ、100m スカイバルコニー）
   b.frustum('glass', cx, cz, rot, 86.5, 7.2, 7.2, 93.5, 7.8, 7.8, { cap: 'dark', bottom: true });
   b.frustum('dark', cx, cz, rot, 93.5, 7.8, 7.8, 94.3, 7.8, 7.8, { cap: 'dark' });
@@ -188,6 +251,36 @@ function buildDome(scene) {
     const tg = new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 12, 0.35, 4); ribs.push(tg);
   }
   g.push([mergeGeos(ribs), con]);
+  // ガラス外壁に沿う方立と、外周コンコースの柱、8つの入場ゲート。
+  const columns = [], frames = [], gates = [];
+  const radialBox = (list,w,h,depth,angle,r,y) => {
+    const box = new THREE.BoxGeometry(w,h,depth);
+    box.rotateY(angle); box.translate(r * Math.sin(angle), y, r * Math.cos(angle)); list.push(box);
+  };
+  for (let i = 0; i < 96; i++) {
+    const a = i * Math.PI / 48;
+    radialBox(frames, 0.55, 16, 2.3, a, 96.3, 17);
+    radialBox(columns, 1.35, 9, 2.5, a, 113, 4.5);
+    if (i % 12 === 0) {
+      radialBox(gates, 22, 6.4, 3, a, 113.4, 3.3);
+      radialBox(columns, 25, 0.95, 9, a, 114, 7.1);
+      for (let k = -4; k <= 4; k++) radialBox(columns, 0.22, 6.6, 1.5, a+k*0.022, 115.1, 3.3);
+    }
+  }
+  for (const [y,r,h] of [[9.4,112.4,0.8], [17,96.6,0.7], [25,97,2.2]]) {
+    const edge = new THREE.CylinderGeometry(r,r,h,96,1,false); edge.translate(0,y,0); columns.push(edge);
+  }
+  // 屋根の緯線と頂部の採光部。
+  const seams = [];
+  for (let i = 1; i < 7; i++) {
+    const a = th * i / 7;
+    const ring = new THREE.TorusGeometry(R*Math.sin(a), i === 2 ? 0.63 : 0.18, 4, 96);
+    ring.rotateX(Math.PI / 2); ring.translate(0, 67.8 - R + R*Math.cos(a) + 0.15, 0); seams.push(ring);
+  }
+  const skylight = new THREE.SphereGeometry(R + 0.35, 72, 6, 0, Math.PI*2, 0, th*2/7);
+  skylight.translate(0,67.8-R,0);
+  g.push([mergeGeos([...columns,...frames,...seams]),con], [mergeGeos(gates),band],
+    [skylight,new THREE.MeshStandardMaterial({ color: 0xb8d2dc, roughness: 0.19, metalness: 0.28 })]);
   for (const [geo, m] of g) { const me = new THREE.Mesh(geo, m); me.position.set(cx, 0.1, cz); me.castShadow = me.receiveShadow = true; scene.add(me); }
   return { band };
 }
@@ -200,7 +293,7 @@ export function buildLandmarks(scene) {
   return {
     glow,
     setNight(k) {
-      tower.steel.emissiveIntensity = k * 0.55; tower.glass.emissiveIntensity = k * 0.7; dome.band.emissiveIntensity = k * 0.6;
+      tower.steel.emissiveIntensity = k * 0.38; tower.glass.emissiveIntensity = k * 0.32; dome.band.emissiveIntensity = k * 0.29;
       castle.wall.emissive.setRGB(1, 0.92, 0.8).multiplyScalar(k * 0.35); castle.roof.emissive.setRGB(0.3, 0.5, 0.45).multiplyScalar(k * 0.25);
     },
   };

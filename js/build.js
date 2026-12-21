@@ -237,11 +237,11 @@ function initShared() {
       }
     }
   };
-  for (const angle of [-1.15, 1.15, -0.56, 0.56, 0]) branch(256, 428, 114, angle, 4);
+  for (const angle of [-0.92, 0.92, -0.48, 0.48, 0]) branch(256, 394, 84, angle, 4);
   const parts = [];
   for (let i = 0; i < 4; i++) {
-    const plane = new THREE.PlaneGeometry(2.4, 2.45);
-    plane.rotateX(i % 2 ? -0.23 : 0.23); plane.rotateY(i * Math.PI / 4); parts.push(plane);
+    const plane = new THREE.PlaneGeometry(2.75, 2.95);
+    plane.rotateX(i % 2 ? -0.13 : 0.13); plane.rotateY(i * Math.PI / 4); parts.push(plane);
   }
   crownGeo = mergeGeos(parts);
   crownGeo.setAttribute('uv', new THREE.Float32BufferAttribute(parts.flatMap(part => Array.from(part.toNonIndexed().attributes.uv.array)), 2));
@@ -268,7 +268,7 @@ export function treeInst(list) {
   const tr = [], cr = [];
   for (const [x, z] of list) {
     const s = 0.85 + (Math.abs(Math.sin(x * 3.7 + z * 1.3)) % 1) * 0.4;
-    tr.push([mat4(x, 0.15, z, 0.15, 3.7 * s, 0.15)]);
+    tr.push([mat4(x, 0.15, z, 0.15, 4.05 * s, 0.15)]);
     cr.push([mat4(x, 0.15 + 5.3 * s, z, 2.2 * s, 2.5 * s, 2.2 * s, x * 7.1), [0x70994b, 0x85a34b, 0x698c51, 0x99ac57, 0xb2a94a, 0x56804a][Math.abs(Math.round(x * 13 + z * 7)) % 6]]);
   }
   return [inst(trunkGeo, trunkMat, tr), inst(crownGeo, crownMat, cr)];
