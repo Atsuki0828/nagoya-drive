@@ -1,7 +1,7 @@
 // PLATEAU LOD2 建物（500m セル単位で近くだけ読み込む）
 import * as THREE from 'three';
 import { M } from './map.js';
-import { facadeMaterial, styleOf } from './build.js';
+import { facadeMaterial, facadeCode } from './build.js';
 
 export class L2Manager {
   constructor(scene, tall, fac) {
@@ -55,7 +55,7 @@ export class L2Manager {
       let cx = 0, cz = 0, h = 0; for (let v = 0; v < nv; v++) { cx += pos[v * 3]; cz += pos[v * 3 + 2]; h = Math.max(h, pos[v * 3 + 1]); }
       cx = x0 + cx / nv / 50; cz = z0 + cz / nv / 50; h /= 50;
       const seed = (Math.abs(Math.sin(cx * 12.9898 + cz * 78.233)) * 43758.5453 % 1) * 255 | 0;
-      const sty = styleOf({ u: use, h, cx, cz });
+      const sty = facadeCode({ u: use, h, cx, cz });
       const gk = tex === 65535 ? -1 : tex;
       let g = groups.get(gk); if (!g) groups.set(gk, (g = { P: [], A: [], D: [], U: [] }));
       for (let t = 0; t < ni; t += 3) {

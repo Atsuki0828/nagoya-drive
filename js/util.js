@@ -416,15 +416,23 @@ export function facadeAtlas(style) {
 
 // 路面店を2列4段のアトラスにまとめる。名称はいずれもゲーム内の架空店舗。
 export function storefrontAtlas() {
-  const [canvas, g] = cv(1024, 1024);
+  const [canvas, g] = cv(2048, 2048);
   const shops = [
     ['喫茶 こもれび', 'COFFEE & TOAST', '#623831'], ['あおば薬局', 'PHARMACY', '#106556'],
     ['桜通文庫', 'BOOKS', '#34425a'], ['日々のパン', 'BAKERY', '#ad6434'],
+    // 地区ごとの架空店舗。実在のテナントを示すものではない。
+    ['駅前ホテル','HOTEL','#283448'], ['名駅地下街','SHOPPING','#007073'], ['駅前書店','BOOKS','#753432'], ['珈琲 西口','ROASTERY','#46362f'],
+    ['伏見ビジネス館','OFFICE','#434c56'], ['中部商事','TRADING','#2f5277'], ['御園珈琲','CAFE','#6a4b34'], ['堀川ビル','ENTRANCE','#334844'],
+    ['LUMIÈRE','BOUTIQUE','#262228'], ['栄ギャラリー','GALLERY','#726353'], ['NISHIKI','LOUNGE','#472444'], ['栄時計店','WATCHES','#1c3840'],
+    ['大須電機','PARTS','#144098'], ['古着 寿','VINTAGE','#97332c'], ['団子処','甘味','#62422a'], ['万松屋','玩具','#cf7330'],
+    ['今池横丁','串焼','#aa3022'], ['麺屋 千種','らーめん','#22212b'], ['音楽堂','LIVE','#5c2255'], ['大衆食堂','めし','#823b23'],
+    ['丘のパン工房','BAKERY','#78543b'], ['小径','花と緑','#355949'], ['本棚','BOOKS','#4a5555'], ['木の実','CAFE','#927558'],
     ['みなみ不動産', 'REAL ESTATE', '#255475'], ['食事処 みやび', 'お昼の定食', '#773437'],
     ['花のアトリエ', 'FLOWERS', '#485941'], ['東海マート', 'MARKET', '#127f85'],
   ];
   shops.forEach(([name, sub, accent], i) => {
-    g.save(); g.translate(i % 2 * 512, Math.floor(i / 2) * 256);
+    // CanvasTexture は上下反転して転送されるので、地区0を最下段に置く。
+    g.save(); g.translate(i % 4 * 512, (7 - Math.floor(i / 4)) * 256);
     g.fillStyle = '#bcbab3'; g.fillRect(0, 0, 512, 256);
     g.fillStyle = '#272b2d'; g.fillRect(16, 50, 480, 196);
     const glass = g.createLinearGradient(0, 60, 0, 230);
@@ -446,6 +454,32 @@ export function storefrontAtlas() {
     g.fillStyle = accent; g.fillRect(18, 160, 476, 9);
     g.fillStyle = '#d6dbda'; for (const x of [240, 267]) g.fillRect(x, 152, 4, 40);
     g.fillStyle = '#ffffff24'; g.beginPath(); g.moveTo(43, 67); g.lineTo(101, 67); g.lineTo(204, 240); g.lineTo(146, 240); g.fill();
+    const zone = i >> 2;
+    if (zone === 1 || zone === 2 || zone === 3) {
+      // ガラスのロビー、石張りの柱、ディスプレイ
+      g.fillStyle = zone === 3 ? '#272526' : '#bbb9b3';
+      g.fillRect(12,60,488,191);
+      g.fillStyle = glass; g.fillRect(40,63,432,182);
+      for (let x=40;x<=472;x+=72) {
+        g.fillStyle = '#141e26'; g.fillRect(x,62,5,182);
+        g.fillStyle = '#ffffff28'; g.fillRect(x+5,64,3,180);
+      }
+      g.fillStyle = '#fbe2b5'; g.fillRect(42,75,427,3);
+      if (zone === 3) {
+        g.fillStyle = '#e5d7bc'; g.fillRect(60,102,108,125); g.fillRect(345,102,108,125);
+        g.fillStyle = accent; g.font = 'bold 90px serif'; g.fillText(name[0],67,194);
+      }
+    } else if (zone >= 4 && zone <= 6) {
+      g.fillStyle = accent; g.fillRect(4,55,504,44);
+      g.fillStyle = zone === 4 ? '#fff1cd' : '#ffffff30';
+      for (let x=5; x<505; x+=56) g.fillRect(x,55,28,44);
+      if (zone === 5) {
+        g.fillStyle = '#562e20';
+        for (let x=20; x<500; x+=14) if(x<168 || x>340) g.fillRect(x,104,6,140);
+        g.fillStyle = '#b73825';
+        for (let x=164;x<342;x+=44) g.fillRect(x,104,41,65);
+      }
+    }
     g.fillStyle = '#111a'; g.fillRect(10, 51, 492, 21);
     g.fillStyle = accent; g.fillRect(6, 5, 500, 52);
     g.fillStyle = '#f4eee3'; g.font = 'bold 31px "Noto Sans JP", sans-serif'; g.fillText(name, 35, 41);

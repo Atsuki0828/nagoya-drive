@@ -285,7 +285,47 @@ function buildDome(scene) {
   return { band };
 }
 
+// サンシャインサカエ東面。市の公表値（直径40m・28基）から簡略化。
+// 位置は PLATEAU c5_10 の建物東端に合わせた概算。
+export function buildSkyBoat(scene) {
+  const group = new THREE.Group();
+  group.name = '栄・スカイボート';
+  group.position.set(-2404,31,84);
+  group.rotation.y = Math.PI/2 + 0.085;
+  const steel = new THREE.MeshStandardMaterial({color:0xe1e7ee, metalness:0.32, roughness:0.38, emissive:0x91b9ff, emissiveIntensity:0});
+  const glass = new THREE.MeshStandardMaterial({color:0x284456, metalness:0.38, roughness:0.21});
+  const light = new THREE.MeshStandardMaterial({color:0xfafafa, emissive:0xffffff, emissiveIntensity:0});
+  const frame = [], cabins = [], lamps = [];
+  function bar(a,b,r) {
+    const d = b.clone().sub(a), g = new THREE.CylinderGeometry(r,r,d.length(),6);
+    g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0,1,0),d.normalize()));
+    const c = a.clone().lerp(b,0.5);
+    frame.push(g.translate(c.x,c.y,c.z));
+  }
+  const point = (i,r,z) => new THREE.Vector3(r*Math.cos(i*Math.PI/14),r*Math.sin(i*Math.PI/14),z);
+  for (const z of [-1,1]) {
+    for (const r of [18.6,20]) frame.push(new THREE.TorusGeometry(r,0.145,6,112).translate(0,0,z));
+    for (let i=0;i<28;i++) {
+      bar(point(i,18.6,z),point(i+0.5,20,z),0.085);
+      bar(point(i+0.5,20,z),point(i+1,18.6,z),0.085);
+      bar(point(i,1,z),point(i,18.6,z),0.065);
+    }
+  }
+  for (const x of [-12,12]) bar(new THREE.Vector3(x,-25,-6),new THREE.Vector3(0,0,-1),0.66);
+  frame.push(new THREE.CylinderGeometry(2.15,2.15,6,24).rotateX(Math.PI/2).translate(0,0,-1));
+  for (let i=0;i<28;i++) {
+    const {x,y} = point(i,20,0);
+    cabins.push(new THREE.SphereGeometry(1.15,10,7).scale(1,1.08,1.15).translate(x,y,0));
+    frame.push(new THREE.TorusGeometry(1.18,0.09,5,16).translate(x,y,0));
+    lamps.push(new THREE.CylinderGeometry(0.91,0.69,0.36,10).translate(x,y-1,0));
+  }
+  for (const [parts,m] of [[frame,steel],[cabins,glass],[lamps,light]]) group.add(new THREE.Mesh(mergeGeos(parts),m));
+  scene.add(group);
+  return k => { steel.emissiveIntensity = 0.52*k; light.emissiveIntensity = 1.85*k; light.emissive.setHex(0x50ccff); };
+}
+
 export function buildLandmarks(scene) {
+  const wheelNight = buildSkyBoat(scene);
   const castle = buildCastle(scene), tower = buildTower(scene), dome = buildDome(scene);
   // 夜間のライトアップ
   const glow = [];
@@ -293,6 +333,7 @@ export function buildLandmarks(scene) {
   return {
     glow,
     setNight(k) {
+      wheelNight(k);
       tower.steel.emissiveIntensity = k * 0.38; tower.glass.emissiveIntensity = k * 0.32; dome.band.emissiveIntensity = k * 0.29;
       castle.wall.emissive.setRGB(1, 0.92, 0.8).multiplyScalar(k * 0.35); castle.roof.emissive.setRGB(0.3, 0.5, 0.45).multiplyScalar(k * 0.25);
     },
