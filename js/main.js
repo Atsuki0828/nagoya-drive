@@ -723,15 +723,39 @@ function drawBig() {
   for (const v of traffic.vs) { const [x, y] = T(v.x, v.z); g.fillStyle = v.state === 'wreck' ? '#ff6b5e' : v.y > 3 ? '#2fe0b8' : '#c3ccd5'; g.fillRect(x - 1.2 * dpr, y - 1.2 * dpr, 2.4 * dpr, 2.4 * dpr); }
   // オービス
   for (const o of orbis) { const [x, y] = T(o.x, o.z); g.fillStyle = '#ff4a3d'; g.beginPath(); g.arc(x, y, 3.5 * dpr, 0, 7); g.fill(); }
-  // 地名
-  g.font = `700 ${12 * dpr}px "Noto Sans JP", sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle';
-  for (const [n, lx0, lz0] of LANDMARKS) { let [x, y] = T(lx0, lz0); if (x < -50 || y < -20 || x > W + 50 || y > W + 20) continue; const tw = g.measureText(n).width / 2 + 4 * dpr; x = clamp(x, tw, W - tw); g.lineWidth = 3 * dpr; g.strokeStyle = 'rgba(10,13,18,0.85)'; g.strokeText(n, x, y); g.fillStyle = '#e9eef2'; g.fillText(n, x, y); }
+  // 現在地と操作ボタンの周囲に余白を取り、縮小時に重なる地名は拡大時に表示。
+  const [px, py] = T(player.x, player.z), ctl = $('bmctl');
+  const used = [
+    [px - 12*dpr, py - 12*dpr, px + 12*dpr, py + 12*dpr],
+    [ctl.offsetLeft*dpr, 0, W, (ctl.offsetTop + ctl.offsetHeight)*dpr],
+  ];
+  g.font = `700 ${12 * dpr}px "Noto Sans JP", sans-serif`;
+  g.textAlign = 'center'; g.textBaseline = 'middle';
+  for (const [name, lx, lz] of LANDMARKS) {
+    const [x, y] = T(lx, lz);
+    if (x < 0 || y < 0 || x > W || y > W) continue;
+    const w = g.measureText(name).width / 2 + 4*dpr, h = 9*dpr;
+    const tx = clamp(x, w, W - w);
+    for (const dy of [0, -15, 15, -23, 23]) {
+      const ty = y + dy*dpr;
+      if (ty < h || ty + h > W || used.some(([l,t,r,b]) =>
+        tx+w > l && tx-w < r && ty+h > t && ty-h < b)) continue;
+      used.push([tx-w, ty-h, tx+w, ty+h]);
+      if (dy) {
+        g.lineWidth = dpr; g.strokeStyle = '#a5c4ce';
+        g.beginPath(); g.moveTo(x, y); g.lineTo(tx, ty); g.stroke();
+      }
+      g.lineWidth = 4*dpr; g.strokeStyle = '#0b131ded'; g.strokeText(name, tx, ty);
+      g.fillStyle = '#f2f7fa'; g.fillText(name, tx, ty);
+      break;
+    }
+  }
   if (bus && bus.active) {
     g.strokeStyle = 'rgba(80,160,255,0.9)'; g.lineWidth = 3 * dpr; g.beginPath(); bus.r.poly.forEach((p, i) => { const [x, y] = T(p.x, p.z); i ? g.lineTo(x, y) : g.moveTo(x, y); }); g.stroke();
     bus.r.stops.forEach((st, i) => { const [x, y] = T(st.x, st.z); g.fillStyle = i < bus.next ? '#5d6a75' : i === bus.next ? '#2fe0b8' : '#fff'; g.beginPath(); g.arc(x, y, 3.2 * dpr, 0, 7); g.fill(); });
   }
   // 現在地
-  const [px, py] = T(player.x, player.z), t = performance.now() / 1000;
+  const t = performance.now() / 1000;
   g.strokeStyle = `rgba(47,224,184,${0.6 - (t % 1) * 0.6})`; g.lineWidth = 2 * dpr; g.beginPath(); g.arc(px, py, (8 + (t % 1) * 22) * dpr, 0, 7); g.stroke();
   g.save(); g.translate(px, py); g.rotate(-player.yaw + Math.PI);
   g.fillStyle = '#2fe0b8'; g.strokeStyle = '#06201a'; g.lineWidth = 2 * dpr;
