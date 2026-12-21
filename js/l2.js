@@ -66,9 +66,9 @@ export class L2Manager {
         const ux = bx - ax, uy = by - ay, uz = bz - az, vx = qx - ax, vy = qy - ay, vz = qz - az;
         let nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx; const nl = Math.hypot(nx, ny, nz) || 1; nx /= nl; ny /= nl; nz /= nl;
         let dx = 0, dz = 0;
-        if (Math.abs(ny) < 0.5) { const hl = Math.hypot(nx, nz) || 1; dx = -nz / hl; dz = nx / hl; }
+        if (Math.abs(ny) < 0.5) { const hl = Math.hypot(nx, nz) || 1; dx = nz / hl; dz = -nx / hl; }
         g.P.push(ax, ay, az, bx, by, bz, qx, qy, qz);
-        for (let k = 0; k < 3; k++) { g.A.push(seed, sty); g.D.push(Math.round(dx * 127), Math.round(dz * 127)); }
+        for (let k = 0; k < 3; k++) { g.A.push(seed, sty, Math.round(h * 10)); g.D.push(Math.round(dx * 127), Math.round(dz * 127)); }
         if (uv) g.U.push(uv[a * 2] / 65535, uv[a * 2 + 1] / 65535, uv[bb * 2] / 65535, uv[bb * 2 + 1] / 65535, uv[c * 2] / 65535, uv[c * 2 + 1] / 65535);
       }
     }
@@ -76,7 +76,7 @@ export class L2Manager {
     for (const [t, g] of groups) {
       const geo = new THREE.BufferGeometry();
       geo.setAttribute('position', new THREE.Float32BufferAttribute(g.P, 3));
-      geo.setAttribute('aInfo', new THREE.BufferAttribute(new Uint8Array(g.A), 2));
+      geo.setAttribute('aInfo', new THREE.BufferAttribute(new Uint16Array(g.A), 3));
       geo.setAttribute('aDir', new THREE.BufferAttribute(new Int8Array(g.D), 2, true));
       if (t >= 0) geo.setAttribute('aUv', new THREE.Float32BufferAttribute(g.U, 2));
       geo.computeVertexNormals(); geo.computeBoundingSphere();

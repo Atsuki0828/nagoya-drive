@@ -413,3 +413,44 @@ export function facadeAtlas(style) {
   const map = tex(c), prop = tex(p, { srgb: false });
   return { map, prop };
 }
+
+// 路面店を2列4段のアトラスにまとめる。名称はいずれもゲーム内の架空店舗。
+export function storefrontAtlas() {
+  const [canvas, g] = cv(1024, 1024);
+  const shops = [
+    ['喫茶 こもれび', 'COFFEE & TOAST', '#623831'], ['あおば薬局', 'PHARMACY', '#106556'],
+    ['桜通文庫', 'BOOKS', '#34425a'], ['日々のパン', 'BAKERY', '#ad6434'],
+    ['みなみ不動産', 'REAL ESTATE', '#255475'], ['食事処 みやび', 'お昼の定食', '#773437'],
+    ['花のアトリエ', 'FLOWERS', '#485941'], ['東海マート', 'MARKET', '#127f85'],
+  ];
+  shops.forEach(([name, sub, accent], i) => {
+    g.save(); g.translate(i % 2 * 512, Math.floor(i / 2) * 256);
+    g.fillStyle = '#bcbab3'; g.fillRect(0, 0, 512, 256);
+    g.fillStyle = '#272b2d'; g.fillRect(16, 50, 480, 196);
+    const glass = g.createLinearGradient(0, 60, 0, 230);
+    glass.addColorStop(0, '#192630'); glass.addColorStop(0.56, '#58646a'); glass.addColorStop(1, '#252b2e');
+    g.fillStyle = glass; g.fillRect(22, 64, 468, 178);
+    for (const x of [30, 354]) {
+      for (let row = 0; row < 3; row++) {
+        g.fillStyle = '#32373a'; g.fillRect(x, 150 + row * 26, 126, 6);
+        for (let k = 0; k < 9; k++) {
+          g.fillStyle = [accent, '#e1cb94', '#90867b', '#b3b7b9'][(row + k + i) % 4];
+          g.fillRect(x + k * 14, 136 + row * 26, 11, 14);
+        }
+      }
+      g.fillStyle = '#e4d5ae'; g.fillRect(x, 81, 118, 5);
+    }
+    g.fillStyle = '#1e252b';
+    for (const x of [82, 166, 253, 340, 424]) g.fillRect(x, 64, 6, 180);
+    g.fillRect(20, 110, 470, 5);
+    g.fillStyle = accent; g.fillRect(18, 160, 476, 9);
+    g.fillStyle = '#d6dbda'; for (const x of [240, 267]) g.fillRect(x, 152, 4, 40);
+    g.fillStyle = '#ffffff24'; g.beginPath(); g.moveTo(43, 67); g.lineTo(101, 67); g.lineTo(204, 240); g.lineTo(146, 240); g.fill();
+    g.fillStyle = '#111a'; g.fillRect(10, 51, 492, 21);
+    g.fillStyle = accent; g.fillRect(6, 5, 500, 52);
+    g.fillStyle = '#f4eee3'; g.font = 'bold 31px "Noto Sans JP", sans-serif'; g.fillText(name, 35, 41);
+    g.font = 'bold 17px sans-serif'; g.textAlign = 'right'; g.fillText(sub, 475, 38);
+    g.restore();
+  });
+  return tex(canvas, { repeat: false });
+}

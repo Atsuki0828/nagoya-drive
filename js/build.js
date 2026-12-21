@@ -1,7 +1,7 @@
 // 建物（用途別の外観）・街路樹・街灯・信号機・標識・橋脚
 import * as THREE from 'three';
 import { M, signalState } from './map.js';
-import { facadeTextures, facadeExtra, facadeAtlas, speedSignTexture, stopSignTexture, arrowTexture, R, rand, pick } from './util.js';
+import { storefrontAtlas, facadeAtlas, mulberry32, speedSignTexture, stopSignTexture, arrowTexture, R, rand, pick } from './util.js';
 import { shared } from './world.js';
 import { mergeGeos } from './carmodel.js';
 
@@ -25,16 +25,16 @@ export function styleOf(b) {
 
 let FT = null;
 export function facadeMaterial(roofMap = null) {
-  const T = FT || (FT = { A: facadeAtlas('A'), B: facadeAtlas('B'), C: facadeAtlas('C'), D: facadeAtlas('D'), E: facadeAtlas('E') });
+  const T = FT || (FT = { shops: storefrontAtlas(), A: facadeAtlas('A'), B: facadeAtlas('B'), C: facadeAtlas('C'), D: facadeAtlas('D'), E: facadeAtlas('E') });
   const m = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.8, metalness: 0, flatShading: true });
   m.onBeforeCompile = (sh) => {
-    Object.assign(sh.uniforms, { fA: { value: T.A.map }, pA: { value: T.A.prop }, fB: { value: T.B.map }, pB: { value: T.B.prop }, fC: { value: T.C.map }, pC: { value: T.C.prop }, fD: { value: T.D.map }, pD: { value: T.D.prop }, fE: { value: T.E.map }, pE: { value: T.E.prop }, uNight: shared.uNight, uRoof: { value: roofMap } });
+    Object.assign(sh.uniforms, { fStore: { value: T.shops }, fA: { value: T.A.map }, pA: { value: T.A.prop }, fB: { value: T.B.map }, pB: { value: T.B.prop }, fC: { value: T.C.map }, pC: { value: T.C.prop }, fD: { value: T.D.map }, pD: { value: T.D.prop }, fE: { value: T.E.map }, pE: { value: T.E.prop }, uNight: shared.uNight, uRoof: { value: roofMap } });
     sh.vertexShader = sh.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute vec2 aInfo; attribute vec2 aDir; varying vec3 vWP; varying float vSeed; varying float vStyle; varying vec2 vDir; varying float vBase;' + (roofMap ? '\nattribute vec2 aUv; varying vec2 vUv2;' : ''))
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\n vWP = (modelMatrix * vec4(transformed, 1.0)).xyz; vSeed = aInfo.x / 255.0; vStyle = aInfo.y; vDir = aDir;' + (roofMap ? ' vUv2 = aUv;' : ''));
+      .replace('#include <common>', '#include <common>\nattribute vec3 aInfo; attribute vec2 aDir; varying vec3 vWP; varying float vSeed; varying float vStyle; varying vec2 vDir; varying float vHeight;' + (roofMap ? '\nattribute vec2 aUv; varying vec2 vUv2;' : ''))
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\n vWP = (modelMatrix * vec4(transformed, 1.0)).xyz; vSeed = aInfo.x / 255.0; vStyle = aInfo.y; vHeight = aInfo.z * 0.1; vDir = aDir;' + (roofMap ? ' vUv2 = aUv;' : ''));
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <common>', `#include <common>
-        uniform sampler2D fA, pA, fB, pB, fC, pC, fD, pD, fE, pE; uniform float uNight; varying vec3 vWP; varying float vSeed; varying float vStyle; varying vec2 vDir;` + (roofMap ? '\nuniform sampler2D uRoof; varying vec2 vUv2;' : ''))
+        varying float vHeight; uniform sampler2D fStore, fA, pA, fB, pB, fC, pC, fD, pD, fE, pE; uniform float uNight; varying vec3 vWP; varying float vSeed; varying float vStyle; varying vec2 vDir;` + (roofMap ? '\nuniform sampler2D uRoof; varying vec2 vUv2;' : ''))
       .replace('#include <map_fragment>', `
         vec3 fEmis = vec3(0.0); float fRough = 0.9; float fMetal = 0.0;
         float sv = floor(vStyle + 0.5); float shop = step(7.5, sv); float st = sv - shop * 8.0;
@@ -47,26 +47,31 @@ export function facadeMaterial(roofMap = null) {
         } else {
           vec2 wd = normalize(vDir);
           float h = dot(vWP.xz, wd);
-          float y = vWP.y - 0.15;
+          float y = max(0.0, vWP.y - 0.15);
           vec2 tile = st < 0.5 ? vec2(12.0, 14.0) : st < 1.5 ? vec2(13.0, 11.6) : st < 2.5 ? vec2(10.0, 11.0) : st < 3.5 ? vec2(14.0, 15.0) : vec2(16.0, 18.0);
           float shopH = shop > 0.5 ? (st > 1.5 && st < 2.5 ? 3.2 : 4.2) : 0.0;
+          shopH = min(shopH, vHeight);
+          float floorCount = max(1.0, floor((vHeight - shopH) * 4.0 / tile.y + 0.5));
+          if (st > 3.5) floorCount = 4.0 * max(1.0, floor(vHeight / tile.y + 0.5));
+          float floorH = max(1.9, (vHeight - shopH) / floorCount);
+          vec2 uv = vec2(h / tile.x + floor(vSeed * 4.0) * 0.25, (y - shopH) / (floorH * 4.0));
+          vec2 gx = dFdx(uv) * 0.496, gy = dFdy(uv) * 0.496;
           if (y < shopH) {
-            float band = step(shopH - 0.95, y);
-            vec3 sc = mix(vec3(0.82, 0.82, 0.8), 0.5 + 0.5 * cos(6.2831 * (vSeed * 3.7 + vec3(0.0, 0.33, 0.67))), 0.5) * 0.9;
-            float bay = fract(h / 4.5 + vSeed * 3.0);
-            float frame = max(step(bay, 0.035), step(shopH - 1.05, y) * (1.0 - band));
-            float open = step(0.22, fract(vSeed * 7.31));
-            vec3 glass = vec3(0.045, 0.055, 0.06) + vec3(0.07, 0.06, 0.05) * open;
-            diffuseColor.rgb = mix(mix(glass, vec3(0.22), frame), sc * 0.85, band);
-            float solid = max(band, frame);
-            fRough = mix(0.06, 0.55, solid); fMetal = mix(0.6, 0.0, solid);
-            float bayLit = step(0.35, fract(sin(floor(h / 4.5) * 12.7 + vSeed * 91.0) * 437.5));
-            fEmis = (band > 0.5 ? sc * 0.75 : vec3(1.0, 0.82, 0.6) * 0.26 * open * bayLit * (1.0 - frame)) * uNight;
+            float bay = h / 8.4 + vSeed;
+            float id = floor(fract(vSeed * 37.1 + floor(bay) * 0.618) * 8.0);
+            vec2 local = vec2(fract(bay), y / shopH);
+            vec2 signUV = vec2(mod(id, 2.0), floor(id / 2.0)) * vec2(0.5, 0.25) + local * vec2(0.49, 0.244) + vec2(0.005, 0.003);
+            vec2 scale = vec2(tile.x / 8.4, 2.0 * floorH / shopH);
+            vec3 storefront = textureGrad(fStore, signUV, gx * scale, gy * scale).rgb;
+            float signBand = step(0.775, local.y);
+            float windowMask = step(0.05, local.x) * step(local.x, 0.95) * step(0.08, local.y) * step(local.y, 0.72);
+            fRough = mix(0.74, 0.18, windowMask);
+            fMetal = windowMask * 0.32;
+            diffuseColor.rgb = storefront;
+            fEmis = storefront * uNight * (signBand * 1.15 + windowMask * vec3(1.45, 1.14, 0.75));
           } else {
-            vec2 uv = vec2(h / tile.x + floor(vSeed * 4.0) * 0.25, (y - shopH) / tile.y);
             float vi = floor(fract(vSeed * 7.13 + 0.37) * 4.0);
-            vec2 uvT = uv * 0.5, uvA = fract(uv) * 0.496 + 0.002 + vec2(mod(vi, 2.0), floor(vi / 2.0)) * 0.5;
-            vec2 gx = dFdx(uvT), gy = dFdy(uvT);
+            vec2 uvA = fract(uv) * 0.496 + 0.002 + vec2(mod(vi, 2.0), floor(vi / 2.0)) * 0.5;
             vec4 t, p;
             if (st < 0.5) { t = textureGrad(fA, uvA, gx, gy); p = textureGrad(pA, uvA, gx, gy); }
             else if (st < 1.5) { t = textureGrad(fB, uvA, gx, gy); p = textureGrad(pB, uvA, gx, gy); }
@@ -79,7 +84,15 @@ export function facadeMaterial(roofMap = null) {
             vec3 pal = vSeed < 0.2 ? vec3(0.96, 0.94, 0.9) : vSeed < 0.38 ? vec3(0.84, 0.76, 0.64) : vSeed < 0.52 ? vec3(0.74, 0.75, 0.77) : vSeed < 0.64 ? vec3(0.6, 0.42, 0.34) : vSeed < 0.82 ? vec3(0.9, 0.88, 0.82) : vec3(0.52, 0.54, 0.58);
             float tintAmt = (st < 0.5 ? 0.35 : st > 3.5 ? 0.45 : 1.0) * (vi < 0.5 ? 1.0 : 0.55);
             diffuseColor.rgb = t.rgb * mix(vec3(1.0), pal, wall * tintAmt);
-            fRough = p.g; fMetal = p.b;
+            // 近景の目地と窓上の陰。遠景で細い線がちらつかないよう幅を画素に合わせる。
+            float detail = 1.0 - smoothstep(35.0, 135.0, length(vWP - cameraPosition));
+            float row = fract(uv.y * 4.0);
+            float joint = 1.0 - smoothstep(0.0, 0.021, min(row, 1.0 - row));
+            float lintel = smoothstep(0.74, 1.0, row);
+            float glassMask = 1.0 - smoothstep(0.14, 0.35, p.g);
+            diffuseColor.rgb *= 1.0 - detail * (joint * wall * 0.26 + lintel * glassMask * 0.32);
+            diffuseColor.rgb += glassMask * vec3(0.025, 0.046, 0.072) * row * (1.0 - uNight);
+            fRough = max(0.17, p.g); fMetal = min(p.b, 0.38);
             float lit = step(0.5, p.r) * step(hs, 0.5);
             vec3 lc = mix(vec3(0.72, 0.84, 1.0), vec3(1.0, 0.76, 0.48), step(0.85, p.r));
             fEmis = lc * lit * uNight * (0.1 + 0.32 * fract(hs * 7.3));
@@ -95,7 +108,8 @@ export function facadeMaterial(roofMap = null) {
             // 遠くは実写、近くは実写の色に合わせた細かい窓（実写は近くで見るとぼやけるため）
             vec3 avg = texture(uRoof, vUv2, 2.5).rgb;
             float far = smoothstep(70.0, 190.0, length(vWP - cameraPosition));
-            vec3 tinted = clamp(diffuseColor.rgb * (avg / 0.5), 0.0, 1.0);
+            vec3 tinted = diffuseColor.rgb * clamp(0.77 + avg * 0.72, 0.78, 1.23);
+            far *= (1.0 - uNight * 0.7) * smoothstep(0.012, 0.085, dot(ph, vec3(0.333)));
             diffuseColor.rgb = mix(tinted, ph, far);
             fRough = mix(fRough, 0.45, far); fMetal = mix(fMetal, 0.15, far); fEmis *= mix(1.0, 0.6, far);
           } }` : ''))
@@ -110,8 +124,8 @@ export function facadeMaterial(roofMap = null) {
 // 建物群 → 1つのジオメトリ（頂点属性で外観を指定）
 export function buildingGeometry(list) {
   const P = [], A = [], D = [];
-  let DX = 0, DZ = 0, seed = 0, sty = 0;
-  const push = (v) => { P.push(v[0], v[1], v[2]); A.push(seed, sty); D.push(Math.round(DX * 127), Math.round(DZ * 127)); };
+  let DX = 0, DZ = 0, seed = 0, sty = 0, height = 0;
+  const push = (v) => { P.push(v[0], v[1], v[2]); A.push(seed, sty, height); D.push(Math.round(DX * 127), Math.round(DZ * 127)); };
   const tri = (a, b, c, ctr) => {
     const ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2], vx = c[0] - a[0], vy = c[1] - a[1], vz = c[2] - a[2];
     const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
@@ -135,13 +149,20 @@ export function buildingGeometry(list) {
     const p = b.p, n = p.length / 2, cx = b.cx, cz = b.cz;
     seed = (Math.abs(Math.sin(cx * 12.9898 + cz * 78.233)) * 43758.5453 % 1) * 255 | 0;
     sty = b.style ?? (b.style = styleOf(b));
+    height = Math.round(b.h * 10);
+    // 頂点の平均位置が外側にある凹形状でも、周回方向に従えばすべての壁が外向きになる。
+    let winding = 0;
+    for (let i = 0; i < n; i++) {
+      const j = (i + 1) % n;
+      winding += p[2*i] * p[2*j+1] - p[2*j] * p[2*i+1];
+    }
     const y0 = b.y0 ?? 0.1, y1 = b.h + 0.15;
     for (let k = 0; k < n; k++) {
       const j = (k + 1) % n, ax = p[k * 2], az = p[k * 2 + 1], bx = p[j * 2], bz = p[j * 2 + 1];
       const l = Math.hypot(bx - ax, bz - az) || 1; DX = (bx - ax) / l; DZ = (bz - az) / l;
-      const mx = (ax + bx) / 2 - cx, mz = (az + bz) / 2 - cz, nx = bz - az, nz = -(bx - ax);
+      if (winding >= 0) { DX *= -1; DZ *= -1; }
       const A2 = [ax, y0, az], B2 = [bx, y0, bz], C2 = [bx, y1, bz], D2 = [ax, y1, az];
-      if (nx * mx + nz * mz >= 0) { push(A2); push(D2); push(C2); push(A2); push(C2); push(B2); } else { push(A2); push(C2); push(D2); push(A2); push(B2); push(C2); }
+      if (winding >= 0) { push(A2); push(D2); push(C2); push(A2); push(C2); push(B2); } else { push(A2); push(C2); push(D2); push(A2); push(B2); push(C2); }
     }
     DX = 0; DZ = 0;
     const st = sty & 7;
@@ -168,7 +189,7 @@ export function buildingGeometry(list) {
   }
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3));
-  g.setAttribute('aInfo', new THREE.BufferAttribute(new Uint8Array(A), 2));
+  g.setAttribute('aInfo', new THREE.BufferAttribute(new Uint16Array(A), 3));
   g.setAttribute('aDir', new THREE.BufferAttribute(new Int8Array(D), 2, true));
   g.computeBoundingSphere();
   return g;
@@ -197,17 +218,41 @@ const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _e = new THREE.Eule
 let crownGeo, trunkGeo, crownMat, trunkMat, poleGeo, boxGeo, metalMat, lampHeadMat;
 function initShared() {
   if (crownGeo) return;
+  // 交差する葉群を共有し、輪郭にも葉の隙間を残す。
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = 512;
+  const g = canvas.getContext('2d'), random = mulberry32(7123);
+  const branch = (x, y, length, angle, level) => {
+    const ex = x + length * Math.sin(angle), ey = y - length * Math.cos(angle);
+    g.strokeStyle = '#6e6550'; g.lineWidth = Math.max(1, level * 1.55);
+    g.beginPath(); g.moveTo(x, y); g.lineTo(ex, ey); g.stroke();
+    if (level > 0) {
+      for (const k of [-1, 0, 1]) branch(ex, ey, length * (0.57 + random() * 0.23), angle + (k + random() - 0.5) * 0.58, level - 1);
+    } else {
+      for (let i = 0; i < 95; i++) {
+        const ly = ey + 38 * (random() + random() - 1);
+        const v = Math.round(100 + random() * 88 + (1 - ly / 512) * 60);
+        g.fillStyle = 'rgb(' + v + ',' + v + ',' + v + ')';
+        g.beginPath(); g.ellipse(ex + 42 * (random() + random() - 1), ly, 2 + 6 * random(), 1 + 3 * random(), random() * Math.PI, 0, 7); g.fill();
+      }
+    }
+  };
+  for (const angle of [-1.15, 1.15, -0.56, 0.56, 0]) branch(256, 428, 114, angle, 4);
   const parts = [];
-  for (const [ox, oy, oz, r] of [[0, 0, 0, 1], [0.5, -0.25, 0.25, 0.72], [-0.45, -0.18, -0.3, 0.68]]) {
-    const g = new THREE.IcosahedronGeometry(r, r === 1 ? 1 : 0), p = g.attributes.position, nm = g.attributes.normal;
-    for (let i = 0; i < p.count; i++) { const x = p.getX(i), y = p.getY(i), z = p.getZ(i), l = Math.hypot(x, y, z); const f = 1 + 0.13 * Math.sin(x * 7.1 + y * 3.3) * Math.cos(z * 6.7 - y * 2.1); p.setXYZ(i, x * f + ox, y * f * 0.92 + oy, z * f + oz); nm.setXYZ(i, x / l, y / l, z / l); }
-    parts.push(g);
+  for (let i = 0; i < 4; i++) {
+    const plane = new THREE.PlaneGeometry(2.4, 2.45);
+    plane.rotateX(i % 2 ? -0.23 : 0.23); plane.rotateY(i * Math.PI / 4); parts.push(plane);
   }
-  crownGeo = mergeGeos(parts); crownGeo.userData.shared = true;
-  trunkGeo = new THREE.CylinderGeometry(1, 1, 1, 6); trunkGeo.translate(0, 0.5, 0); trunkGeo.userData.shared = true;
+  crownGeo = mergeGeos(parts);
+  crownGeo.setAttribute('uv', new THREE.Float32BufferAttribute(parts.flatMap(part => Array.from(part.toNonIndexed().attributes.uv.array)), 2));
+  crownGeo.userData.shared = true;
+  const leaf = new THREE.CanvasTexture(canvas);
+  leaf.colorSpace = THREE.SRGBColorSpace;
+  crownMat = new THREE.MeshStandardMaterial({ map: leaf, alphaTest: 0.44, side: THREE.DoubleSide, roughness: 0.95 });
+  trunkGeo = new THREE.CylinderGeometry(0.65, 1.2, 1, 7); trunkGeo.translate(0, 0.5, 0); trunkGeo.userData.shared = true;
   poleGeo = new THREE.CylinderGeometry(1, 1, 1, 8); poleGeo.translate(0, 0.5, 0); poleGeo.userData.shared = true;
   boxGeo = new THREE.BoxGeometry(1, 1, 1); boxGeo.translate(0, 0.5, 0); boxGeo.userData.shared = true;
-  crownMat = new THREE.MeshStandardMaterial({ roughness: 0.92 }); trunkMat = new THREE.MeshStandardMaterial({ color: 0x4a3b2c, roughness: 0.95 });
+  trunkMat = new THREE.MeshStandardMaterial({ color: 0x4a3b2c, roughness: 0.95 });
   metalMat = new THREE.MeshStandardMaterial({ color: 0x8e9296, roughness: 0.45, metalness: 0.7 });
   lampHeadMat = new THREE.MeshBasicMaterial({ color: 0x6a6c70 });
 }
@@ -223,8 +268,8 @@ export function treeInst(list) {
   const tr = [], cr = [];
   for (const [x, z] of list) {
     const s = 0.85 + (Math.abs(Math.sin(x * 3.7 + z * 1.3)) % 1) * 0.4;
-    tr.push([mat4(x, 0.15, z, 0.15, 3.2 * s, 0.15)]);
-    cr.push([mat4(x, 0.15 + 3.4 * s + 1.6, z, 2.2 * s, 2.5 * s, 2.2 * s, x * 7.1), [0x4f6b2c, 0x5a7631, 0x46622a, 0x667d30, 0x8a8a2c, 0x3f5a26][Math.abs(Math.round(x * 13 + z * 7)) % 6]]);
+    tr.push([mat4(x, 0.15, z, 0.15, 3.7 * s, 0.15)]);
+    cr.push([mat4(x, 0.15 + 5.3 * s, z, 2.2 * s, 2.5 * s, 2.2 * s, x * 7.1), [0x70994b, 0x85a34b, 0x698c51, 0x99ac57, 0xb2a94a, 0x56804a][Math.abs(Math.round(x * 13 + z * 7)) % 6]]);
   }
   return [inst(trunkGeo, trunkMat, tr), inst(crownGeo, crownMat, cr)];
 }
