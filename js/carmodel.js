@@ -169,7 +169,7 @@ export function buildCar(type, hi = true) {
   const geos = {}; for (const c of CLASSES) geos[c] = mk(buckets[c]);
   const detach = { bumperF: mk(buckets.bumperF), bumperR: mk(buckets.bumperR) };
   // 追加の部品
-  const extra = { trim: [], dark: [], paint: [], deco: [], tail: [], glass: [], head: [], grille: [], plate: [], ambL: [], ambR: [] };
+  const extra = { reverse: [], trim: [], dark: [], paint: [], deco: [], tail: [], glass: [], head: [], grille: [], plate: [], ambL: [], ambR: [] };
   const box = (key, w, h, d, x, y, z, rx = 0) => {
     const g = new THREE.BoxGeometry(w, h, d);
     g.rotateX(rx); g.translate(x, y, z); extra[key].push(g);
@@ -261,6 +261,16 @@ export function buildCar(type, hi = true) {
     extra.plate = [pf];
     if (Lm.plateR[0] < 5) { const pr = new THREE.BoxGeometry(0.33, Lm.plateR[1] - Lm.plateR[0], 0.02); pr.translate(0, (Lm.plateR[0] + Lm.plateR[1]) / 2, -sp.L / 2 - 0.015); extra.plate.push(pr); }
     else { const pr = new THREE.BoxGeometry(0.33, 0.16, 0.02); pr.translate(0, 0.62, -sp.L / 2 - 0.02); extra.plate.push(pr); }
+  }
+  // バックランプ。トラックとバスは後端のバンパーに配置する。
+  if (hi) {
+    const working = sp.cab || type === 'bus';
+    const y = working ? 0.47 : Lm.plateR[0] + 0.065;
+    for (const side of [-1, 1]) {
+      const x = side * (working ? 0.65 : 0.29);
+      box('trim', 0.138, 0.059, 0.03, x, y, -sp.L / 2 - 0.018);
+      box('reverse', 0.12, 0.041, 0.014, x, y, -sp.L / 2 - 0.035);
+    }
   }
   // サイドシル、ドアの境目、バンパー下部の樹脂と排気口。
   if (!sp.cab && type !== 'bus') {

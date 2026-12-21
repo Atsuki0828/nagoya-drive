@@ -23,17 +23,36 @@ function plateMap() {
   return map;
 }
 
-function dialMap() {
+// 円盤を描くのは初期化とレブリミットの変更時だけ。指針は別のメッシュ。
+function dialMap(redline = 0, reuse = null) {
   if (typeof document === 'undefined') return null;
-  const canvas = document.createElement('canvas'); canvas.width = canvas.height = 128;
-  const g = canvas.getContext('2d'); g.fillStyle = '#0c131a'; g.fillRect(0, 0, 128, 128);
-  g.translate(64, 64); g.rotate(-2.2);
-  for (let i = 0; i <= 32; i++) {
-    g.fillStyle = i > 27 ? '#ff725d' : '#bfe5ea';
-    g.fillRect(-1, -59, i % 4 ? 1.5 : 3, i % 4 ? 6 : 13);
-    g.rotate(4.4 / 32);
+  const canvas = reuse?.image || document.createElement('canvas');
+  canvas.width = canvas.height = 384;
+  const g = canvas.getContext('2d');
+  g.translate(192, 192);
+  const face = g.createRadialGradient(0, 0, 42, 0, 0, 190);
+  face.addColorStop(0, '#1d303e'); face.addColorStop(0.88, '#080e17'); face.addColorStop(1, '#455562');
+  g.fillStyle = face; g.fillRect(-192, -192, 384, 384);
+  g.textAlign = 'center'; g.textBaseline = 'middle';
+  const n = redline ? Math.ceil(redline / 1000) : 12;
+  const limit = redline ? redline * 0.9 / (n * 1000) : 2;
+  g.lineWidth = 4;
+  g.strokeStyle = '#68d6cd'; g.beginPath(); g.arc(0, 0, 175, -3.77, 0.63); g.stroke();
+  for (let i = 0; i <= n * 4; i++) {
+    const ratio = i / (n * 4), a = -2.2 + ratio * 4.4;
+    g.fillStyle = ratio >= limit ? '#ff634c' : '#e3f6f9';
+    g.save(); g.rotate(a);
+    g.fillRect(-2, -168, i % 4 ? 3 : 5, i % 4 ? 11 : 23);
+    g.restore();
+    if (!(i % 4)) {
+      g.font = 'bold 25px sans-serif';
+      g.fillText(String(i / 4 * (redline ? 1 : 20)), Math.sin(a) * 122, -Math.cos(a) * 122);
+    }
   }
-  const tex = new THREE.CanvasTexture(canvas); tex.colorSpace = THREE.SRGBColorSpace;
+  g.font = 'bold 20px sans-serif'; g.fillStyle = '#a6c4d1';
+  g.fillText(redline ? '×1000 rpm' : 'km/h', 0, 67);
+  const tex = reuse || new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace; tex.needsUpdate = true;
   return tex;
 }
 
@@ -86,7 +105,10 @@ export class PlayerCar {
     this.scene = scene; this.mats = mats; this.fx = fx;
     this.group = new THREE.Group(); this.body = new THREE.Group(); this.group.add(this.body);
     scene.add(this.group);
-    this.paint = new THREE.MeshPhysicalMaterial({ color: 0xe9e8e3, metalness: 0.45, roughness: 0.32, clearcoat: 1, clearcoatRoughness: 0.04 });
+    this.paint = new THREE.MeshPhysicalMaterial({ color: 0xe9e8e3, metalness: 0.32, roughness: 0.26, clearcoat: 1, clearcoatRoughness: 0.085, envMapIntensity: 1.2 });
+    this.tach = new THREE.MeshBasicMaterial({ map: dialMap(6600) });
+    this.tachLimit = 6600;
+    this.reverseMat = new THREE.MeshStandardMaterial({ color: 0xb3bfca, roughness: 0.22, emissive: 0xe3f6ff, emissiveIntensity: 0 });
     this.headMat = new THREE.MeshStandardMaterial({ color: 0xdfe6ee, metalness: 0.7, roughness: 0.08, emissive: 0xffffff, emissiveIntensity: 0 });
     this.tailMat = new THREE.MeshStandardMaterial({ color: 0x8a0d0d, roughness: 0.2, emissive: 0xff1010, emissiveIntensity: 0 });
     this.ambLMat = new THREE.MeshStandardMaterial({ color: 0xc87000, roughness: 0.25, emissive: 0xff9000, emissiveIntensity: 0 });
@@ -113,7 +135,7 @@ export class PlayerCar {
     reg(add(car.geos.paint, this.paint));
     this.glass = {};
     if (car.geos.glass) { const gl = splitGlass(car.geos.glass, this.sp); for (const k in gl) this.glass[k] = reg(add(gl[k], M2.glass, false)); }
-    for (const [k, m] of [['trim', M2.trim], ['grille', M2.grille], ['plate', M2.plate], ['dark', M2.dark], ['head', this.headMat], ['tail', this.tailMat], ['ambL', this.ambLMat], ['ambR', this.ambRMat]]) reg(add(car.geos[k], m, k === 'dark' || k === 'trim'));
+    for (const [k, m] of [['trim', M2.trim], ['grille', M2.grille], ['plate', M2.plate], ['dark', M2.dark], ['head', this.headMat], ['reverse', this.reverseMat], ['tail', this.tailMat], ['ambL', this.ambLMat], ['ambR', this.ambRMat]]) reg(add(car.geos[k], m, k === 'dark' || k === 'trim'));
     if (car.geos.deco) reg(add(car.geos.deco, this.sp.deco ? M2.deco[this.sp.deco] : M2.deco.box));
     this.parts = {};
     for (const [k, geo] of Object.entries(car.detach)) {
@@ -150,13 +172,23 @@ export class PlayerCar {
       ib(0.1, 0.64, 1.55, side * (sp.W / 2 - 0.07), yBelt - 0.29, zDash - 0.7);
       ib(0.045, 0.038, 1.51, side * (sp.W / 2 - 0.136), yBelt - 0.06, zDash - 0.7, M2.grille);
     }
+    // ダッシュボードの縁。風防の付け根を滑らかにし、室内の幅を示す。
+    const lip = new THREE.Mesh(new THREE.CylinderGeometry(0.067, 0.067, sp.W - 0.16, 16), M2.seat);
+    lip.position.set(0, yBelt + 0.016, zDash - 0.224);
+    lip.rotation.z = Math.PI / 2; this.interior.add(lip);
+    ib(sp.W - 0.16, 0.008, 0.015, 0, yBelt - 0.053, zDash - 0.28, M2.rim);
     // メーターパネル。針の回転は実際の速度とエンジン回転数に連動する。
     ib(0.43, 0.185, 0.09, -0.38, yBelt - 0.013, zDash - 0.266, M2.trim);
     this.needles = [];
     for (const x of [-0.482, -0.278]) {
-      const face = new THREE.Mesh(new THREE.CircleGeometry(0.081, 32), M2.dial);
+      const face = new THREE.Mesh(new THREE.CircleGeometry(0.084, 48), this.needles.length ? M2.dial : this.tach);
       face.rotation.y = Math.PI; face.position.set(x, yBelt - 0.005, zDash - 0.314);
       this.interior.add(face);
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(0.086, 0.003, 6, 48), M2.rim);
+      ring.position.copy(face.position); this.interior.add(ring);
+      const cap = new THREE.Mesh(new THREE.CircleGeometry(0.01, 16), M2.trim);
+      cap.rotation.y = Math.PI; cap.position.copy(face.position); cap.position.z -= 0.012;
+      this.interior.add(cap);
       const needle = new THREE.Mesh(new THREE.BoxGeometry(0.004, 0.062, 0.005), M2.needle);
       needle.geometry.translate(0, 0.026, 0); needle.position.copy(face.position); needle.position.z -= 0.007;
       this.interior.add(needle); this.needles.push(needle);
@@ -168,6 +200,10 @@ export class PlayerCar {
     const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.064, 0.064, 0.05, 24), M2.trim);
     hub.rotation.x = Math.PI / 2; this.steerWheel.add(hub);
     const sp2 = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.035, 0.02), I); this.steerWheel.add(sp2);
+    const spoke = new THREE.Mesh(new THREE.BoxGeometry(0.045, 0.15, 0.027), M2.grille);
+    spoke.position.y = -0.105; this.steerWheel.add(spoke);
+    const crown = new THREE.Mesh(new THREE.BoxGeometry(0.016, 0.045, 0.048), M2.needle);
+    crown.position.y = 0.18; this.steerWheel.add(crown);
     this.interior.add(this.steerWheel);
     this.group.add(this.interior);
     this.eye = new THREE.Vector3(-0.38, yBelt + (type === 'sports' ? 0.235 : type === 'bus' ? 0.68 : sp.cab ? 0.53 : type === 'sedan' || type === 'police' ? 0.28 : 0.43), zDash - 0.85);
@@ -346,7 +382,11 @@ export class PlayerCar {
       w.pivot.rotation.set(0, w.angle, w.camber * w.side);
     }
     this.steerWheel.rotation.z = -this.steer * 12;
-    this.needles[0].rotation.z = -2.2 + 4.4 * Math.min(1, this.rpm / this.perf.redline);
+    if (this.interior.visible && this.tachLimit !== this.perf.redline) {
+      this.tachLimit = this.perf.redline;
+      this.tach.map = dialMap(this.tachLimit, this.tach.map);
+    }
+    this.needles[0].rotation.z = -2.2 + 4.4 * Math.min(1, this.rpm / (1000 * Math.ceil(this.perf.redline / 1000)));
     this.needles[1].rotation.z = -2.2 + 4.4 * Math.min(1, this.speed * 3.6 / 240);
   }
   collideWorld() {
@@ -387,6 +427,7 @@ export class PlayerCar {
     const ph = Math.floor(time * 2.7) % 2 === 0, bl = this.blink;
     const onL = ph && (bl === 'L' || bl === 'H'), onR = ph && (bl === 'R' || bl === 'H');
     this.headMat.emissiveIntensity = this.lightsBroken.head ? 0 : night * 2.5;
+    this.reverseMat.emissiveIntensity = this.gear < 0 && !this.lightsBroken.tail ? 2.8 : 0;
     this.tailMat.emissiveIntensity = this.lightsBroken.tail ? 0 : this.brake ? 2.2 : night * 0.8;
     this.ambLMat.emissiveIntensity = onL ? 2.4 : 0; this.ambRMat.emissiveIntensity = onR ? 2.4 : 0;
     return { onL, onR };
