@@ -39,14 +39,16 @@ function dialMap() {
 
 // 共通マテリアル
 export function carMaterials() {
+  const plate = plateMap();
   return {
     glass: new THREE.MeshPhysicalMaterial({ color: 0x0c1218, metalness: 0.2, roughness: 0.04, transparent: true, opacity: 0.75, clearcoat: 1, envMapIntensity: 1.6 }),
+    mirror: new THREE.MeshStandardMaterial({ color: 0x94b0be, roughness: 0.14, metalness: 0.86, envMapIntensity: 1.25 }),
     glassOpaque: new THREE.MeshStandardMaterial({ color: 0x0b1117, metalness: 0.9, roughness: 0.06 }),
     shattered: new THREE.MeshStandardMaterial({ color: 0xc8d2da, metalness: 0.1, roughness: 0.55, transparent: true, opacity: 0.82 }),
     trim: new THREE.MeshStandardMaterial({ color: 0x0d0d0e, roughness: 0.45, metalness: 0.2 }),
     dark: new THREE.MeshStandardMaterial({ color: 0x121212, roughness: 0.85 }),
     grille: new THREE.MeshStandardMaterial({ color: 0x15171a, roughness: 0.35, metalness: 0.6 }),
-    plate: new THREE.MeshStandardMaterial({ map: plateMap(), color: 0xf1f0e6, roughness: 0.5, emissive: 0xffffff, emissiveIntensity: 0 }),
+    plate: new THREE.MeshStandardMaterial({ map: plate, emissiveMap: plate, color: 0xf1f0e6, roughness: 0.5, emissive: 0xffffff, emissiveIntensity: 0 }),
     tire: new THREE.MeshStandardMaterial({ color: 0x161616, roughness: 0.92 }),
     rim: new THREE.MeshStandardMaterial({ color: 0xb9bdc3, metalness: 0.9, roughness: 0.28 }),
     dial: new THREE.MeshBasicMaterial({ map: dialMap(), color: 0xffffff }),
@@ -114,7 +116,11 @@ export class PlayerCar {
     for (const [k, m] of [['trim', M2.trim], ['grille', M2.grille], ['plate', M2.plate], ['dark', M2.dark], ['head', this.headMat], ['tail', this.tailMat], ['ambL', this.ambLMat], ['ambR', this.ambRMat]]) reg(add(car.geos[k], m, k === 'dark' || k === 'trim'));
     if (car.geos.deco) reg(add(car.geos.deco, this.sp.deco ? M2.deco[this.sp.deco] : M2.deco.box));
     this.parts = {};
-    for (const k in car.detach) if (car.detach[k]) this.parts[k] = { mesh: reg(add(car.detach[k], this.paint)), on: true };
+    for (const [k, geo] of Object.entries(car.detach)) {
+      if (!geo) continue;
+      const mat = k.startsWith('mirror') ? [this.paint, M2.trim, M2.mirror] : this.paint;
+      this.parts[k] = { mesh: reg(add(geo, mat)), on: true };
+    }
     // ホイール
     const wg = wheelGeo(this.sp.wr, this.sp.tw, true);
     this.wheels = car.wheels.map((w) => {

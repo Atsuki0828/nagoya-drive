@@ -185,7 +185,18 @@ export function buildCar(type, hi = true) {
     for (let i = 0; i < p.count; i++) { if (p.getZ(i) > 0) p.setX(i, p.getX(i) * 0.7); }
     g.translate(xM, yM, zM); g.computeVertexNormals();
     const arm = new THREE.BoxGeometry(0.1, 0.04, 0.06); arm.translate(sx * (sp.W / 2 - 0.02), yM - 0.03, zM + 0.04);
-    return mergeGeos([g, arm]);
+    if (!hi) return mergeGeos([g, arm]);
+    // 筐体と鏡面を同じ部品にすることで、衝突で脱落したときも一緒に動く。
+    const rim = new THREE.BoxGeometry(0.182, 0.117, 0.014);
+    rim.translate(xM, yM, zM - 0.067);
+    const pane = new THREE.PlaneGeometry(0.16, 0.095);
+    pane.rotateY(Math.PI); pane.translate(xM, yM, zM - 0.075);
+    const result = mergeGeos([g, arm, rim, pane]);
+    const housing = g.index.count, trim = arm.index.count + rim.index.count;
+    result.addGroup(0, housing, 0);
+    result.addGroup(housing, trim, 1);
+    result.addGroup(housing + trim, pane.index.count, 2);
+    return result;
   };
   detach.mirrorL = mirror(1); detach.mirrorR = mirror(-1);
   // 荷台（トラック）
