@@ -61,6 +61,8 @@ const pmrem = new THREE.PMREMGenerator(renderer); let envRT = null, lastEnvKey =
 const sun = new THREE.DirectionalLight(0xffffff, 3); sun.castShadow = true; sun.shadow.bias = -0.0005;
 const sc = sun.shadow.camera; sc.left = sc.bottom = -110; sc.right = sc.top = 110; sc.near = 10; sc.far = 700; scene.add(sun, sun.target);
 const hemi = new THREE.HemisphereLight(0xbcd2ff, 0x5a5048, 0.5); scene.add(hemi);
+// 街灯下の反射を車の近くに限定し、夜でもボディの輪郭を見せる。
+const fill = new THREE.PointLight(0xffe6bc, 0, 13, 1.7); scene.add(fill);
 const headL = new THREE.SpotLight(0xfff2dd, 0, 80, 0.5, 0.55, 1.4); scene.add(headL, headL.target);
 
 // ---------- グロー ----------
@@ -95,7 +97,7 @@ const rain = new THREE.LineSegments(rainG, new THREE.ShaderMaterial({ uniforms: 
 rain.frustumCulled = false; rain.visible = false; scene.add(rain);
 
 // ---------- 起動・生成 ----------
-let wm, chunks, landmarks, bus, world, traffic, player, fx, mats, sGlow, dGlow, dpos, dcol, dsz, dN = 0;
+let previewBus, wm, chunks, landmarks, bus, world, traffic, player, fx, mats, sGlow, dGlow, dpos, dcol, dsz, dN = 0;
 const DMAX = 6000;
 const glowPush = (x, y, z, r, g, b, s) => { if (dN >= DMAX) return; dpos.setXYZ(dN, x, y, z); dcol.setXYZ(dN, r, g, b); dsz.setX(dN, s); dN++; };
 const orbis = [];
@@ -120,6 +122,16 @@ async function init() {
   player = new PlayerCar(scene, mats, fx);
   player.build(S.type);
   placeStart();
+  // 低画質・夜間でも路面との接地が分かるように、車体直下に柔らかな影を置く。
+  const mask = document.createElement('canvas'); mask.width = mask.height = 128;
+  const ctx = mask.getContext('2d');
+  ctx.shadowColor = '#000'; ctx.shadowBlur = 12;
+  ctx.fillRect(18, 16, 92, 96);
+  const contact = new THREE.Mesh(new THREE.PlaneGeometry(1, 1),
+    new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(mask), transparent: true, opacity: 0.68, depthWrite: false }));
+  contact.rotation.x = -Math.PI / 2; contact.position.y = 0.055;
+  contact.geometry.userData.shared = true;
+  player.group.add(contact); player.contact = contact;
   status('周辺の街並みを生成中…'); await tick0();
   while (chunks.update(player.x, player.z, 50) > 0) await tick0();
   if (chunks.l2) { status('立体の建物（PLATEAU LOD2）を読み込み中…'); await chunks.l2.idle(); }
@@ -135,9 +147,9 @@ async function init() {
   applyQuality();
   refreshStaticGlow();
   buildTuneUI();
-  status('走り出す'); $('go').disabled = false;
+  status(goLabel()); $('go').disabled = false;
   loop();
-  setupTouch(keys, (code) => window.dispatchEvent(new KeyboardEvent('keydown', { code })), () => S);
+  setupTouch(keys, (code) => window.dispatchEvent(new KeyboardEvent('keydown', { code })), () => { S.manual = player.perf.trans === 'MT'; return S; });
   window.__nd = { THREE, scene, bus, startBus, stopBus, chunks, ll, resetToRoad, world, renderer, traffic, player, S, camera, applyEnvironment, M, rules: R2, snapCam: () => { camInit = false; } };
 }
 function refreshStaticGlow() { const c = sGlow.geometry.attributes.color; world.glow.forEach((e, i) => c.setXYZ(i, e.c[0], e.c[1], e.c[2])); c.needsUpdate = true; }
@@ -159,7 +171,7 @@ function startLink() {
 }
 function placeStart() {
   const lk = startLink();
-  const p = linkPos(lk, lk.s0 + 6, laneOff(lk, lk.n - 1), {});
+  const p = linkPos(lk, Math.min(lk.s0 + 17, (lk.s0 + lk.s1) * 0.5), laneOff(lk, lk.n - 1), {});
   player.place(p.x, p.z, Math.atan2(p.tx, p.tz), p.y);
 }
 function resetToRoad(repair) {
@@ -229,7 +241,9 @@ function applyEnvironment(force = false) {
   if (!sunUp) sun.color.set(0x8fa6d8);
   S.sunDir = sunUp ? sunDir : new THREE.Vector3(0.3, 0.8, 0.4).normalize();
   hemi.color.copy(zen.clone().lerp(C(0xffffff), 0.3 * day)); hemi.groundColor.copy(C(0x4a4038).lerp(C(0x2a2018), night));
-  hemi.intensity = 0.2 + day * 0.4 + night * 0.12;
+  hemi.color.lerp(C(0xa8c0e2), 0.77 * night);
+  hemi.groundColor.lerp(C(0x776958), 0.55 * night);
+  hemi.intensity = 0.2 + day * 0.4 + night * 0.88;
   renderer.toneMappingExposure = lerp(1.0, 1.25, night);
   headL.intensity = (night > 0.15 || S.weather === 'rain') && !player?.lightsBroken.head ? 70 * Math.max(night, 0.4) : 0;
   sun.castShadow = S.quality !== 'low' && sunUp && cloud < 0.9;
@@ -325,8 +339,20 @@ function buildTuneUI() {
   sel.onchange = () => { S.type = sel.value; const keep = { x: player.x, z: player.z, yaw: player.yaw, y: player.y }; player.build(S.type); player.paint.color.set(S.color); player.place(keep.x, keep.z, keep.yaw, keep.y); fx.clearDebris(); renderTune(); };
   const sw = $('swatches'); sw.innerHTML = '';
   for (const c of [0xe9e8e3, 0x111214, 0xb9bdc1, 0x8e1b1b, 0x1d3f8a, 0x2f5f3a, 0xe2b52a, 0x6a6e74, 0xd96a1e]) {
-    const b = document.createElement('button'); b.style.background = '#' + c.toString(16).padStart(6, '0'); b.onclick = () => { S.color = c; player.paint.color.set(c); }; sw.appendChild(b);
+    const b = document.createElement('button'); b.style.background = '#' + c.toString(16).padStart(6, '0'); b.setAttribute('aria-label', ['白', '黒', 'シルバー', '赤', '青', '緑', '黄', 'グレー', 'オレンジ'][sw.childElementCount]);
+    b.setAttribute('aria-pressed', String(c === S.color));
+    b.onclick = () => {
+      S.color = c; player.paint.color.set(c);
+      for (const elem of sw.children) elem.setAttribute('aria-pressed', String(elem === b));
+    };
+    sw.appendChild(b);
   }
+  const change = step => {
+    sel.selectedIndex = (sel.selectedIndex + step + PLAYER_TYPES.length) % PLAYER_TYPES.length;
+    sel.onchange();
+  };
+  $('prevCar').onclick = () => change(-1);
+  $('nextCar').onclick = () => change(1);
   $('tunereset').onclick = () => { player.perf = defaultPerf(S.type); player.Iz = player.perf.mass * (player.sp.L ** 2 + player.sp.W ** 2) / 12; renderTune(); toast('性能をデフォルトに戻しました', 'info'); };
   renderTune();
 }
@@ -347,15 +373,24 @@ function renderTune() {
       const r = document.createElement('input'); r.type = 'range'; r.min = t.min; r.max = t.max; r.step = t.step; r.value = p[t.k];
       const v = document.createElement('span'); v.className = 'val';
       const show = () => { const x = +r.value; v.textContent = (t.step < 1 ? x.toFixed(2) : Math.round(x)) + (t.unit ? ' ' + t.unit : ''); v.classList.toggle('mod', Math.abs(x - d[t.k]) > t.step / 2); };
-      r.oninput = () => { p[t.k] = +r.value; if (t.k === 'mass') player.Iz = p.mass * (player.sp.L ** 2 + player.sp.W ** 2) / 12; show(); $('ps').textContent = Math.round(player.maxPowerPS()); };
+      r.oninput = () => { p[t.k] = +r.value; if (t.k === 'mass') player.Iz = p.mass * (player.sp.L ** 2 + player.sp.W ** 2) / 12; show(); $('ps').textContent = Math.round(player.maxPowerPS()); $('modelSpec').textContent = [p.drive, p.gears.length + p.trans, $('ps').textContent + ' PS'].join('  ·  '); };
       show(); wrap.append(r, v); row.appendChild(wrap);
     }
     box.appendChild(row);
   }
   $('ps').textContent = Math.round(player.maxPowerPS());
+  $('modelName').textContent = player.sp.label.split('（')[0];
+  $('modelSpec').textContent = [p.drive, p.gears.length + p.trans, $('ps').textContent + ' PS'].join('  ·  ');
 }
 function toggleMenu() {
   S.menu = !S.menu; $('menu').classList.toggle('hide', !S.menu);
+  $('menu').inert = !S.menu;
+  document.body.classList.toggle('paused', S.menu);
+  if (!S.menu) {
+    if (previewBus) previewBus.group.visible = false;
+    player.group.visible = true;
+    camera.clearViewOffset(); camera.fov = 60; resize(); camInit = false;
+  }
   if (S.menu) { $('tod').value = S.tod; $('todv').textContent = fmtT(S.tod); }
   clearKeys();
 }
@@ -374,7 +409,8 @@ $('go').onclick = () => {
 $('bAgain').onclick = () => startBus(S.route);
 $('bOther').onclick = () => { $('busres').classList.remove('on'); toggleMenu(); };
 $('bFree').onclick = () => { stopBus(); S.wantMode = 'free'; document.querySelectorAll('#mode button').forEach((b) => b.classList.toggle('on', b.dataset.v === 'free')); $('routeRow').style.display = 'none'; $('go').textContent = goLabel(); };
-$('help').onclick = () => toggleMenu();
+$('openMenu').onclick = toggleMenu;
+$('openMap').onclick = toggleBigMap;
 
 // ---------- トースト ----------
 function toast(t, k = 'info') {
@@ -475,7 +511,7 @@ function drawMap() {
 }
 
 // ---------- 全体マップ（Mキー） ----------
-const LANDMARKS = [['名古屋駅', 35.1709, 136.8815], ['名古屋城', 35.1856, 136.8996], ['栄', 35.1700, 136.9086], ['伏見', 35.1691, 136.8977], ['大須', 35.1597, 136.9020], ['鶴舞公園', 35.1555, 136.9195], ['千種', 35.1703, 136.9318], ['今池', 35.1660, 136.9370], ['覚王山', 35.1665, 136.9532], ['本山', 35.1630, 136.9625], ['星ヶ丘', 35.1621, 136.9853], ['東山動植物園', 35.1567, 136.9773], ['名古屋大学', 35.1544, 136.9661], ['八事', 35.1370, 136.9640], ['金山', 35.1435, 136.9010], ['熱田神宮', 35.1283, 136.9087], ['ナゴヤドーム', 35.1859, 136.9474], ['大曽根', 35.1914, 136.9365]].map(([n, la, lo]) => [n, ...ll(la, lo)]);
+const LANDMARKS = [['名古屋駅', 35.1709, 136.8815], ['名古屋城', 35.1856, 136.8996], ['MIRAI TOWER', 35.17234, 136.90836], ['栄', 35.1700, 136.9086], ['伏見', 35.1691, 136.8977], ['大須', 35.1597, 136.9020], ['鶴舞公園', 35.1555, 136.9195], ['千種', 35.1703, 136.9318], ['今池', 35.1660, 136.9370], ['覚王山', 35.1665, 136.9532], ['本山', 35.1630, 136.9625], ['星ヶ丘', 35.1621, 136.9853], ['東山動植物園', 35.1567, 136.9773], ['名古屋大学', 35.1544, 136.9661], ['八事', 35.1370, 136.9640], ['金山', 35.1435, 136.9010], ['熱田神宮', 35.1283, 136.9087], ['ナゴヤドーム', 35.1859, 136.9474], ['大曽根', 35.1914, 136.9365]].map(([n, la, lo]) => [n, ...ll(la, lo)]);
 $('bmclose').onclick = () => toggleBigMap();
 function toggleBigMap() {
   if (!mapCanvas || !S.started || traveling) return;
@@ -767,26 +803,57 @@ function rulesUpdate(dt, ev) {
 
 // ---------- カメラ ----------
 const camPos = new THREE.Vector3(); let camInit = false;
+// メニューと車両プレビューを同じ描画面に配置する。
+function preview() {
+  const busView = S.wantMode === 'bus' && !S.started;
+  if (busView && !previewBus) {
+    previewBus = new PlayerCar(scene, mats, fx);
+    previewBus.build('bus'); previewBus.place(player.x, player.z, player.yaw, player.y);
+    previewBus.paint.color.set(0xf3f2ec);
+  }
+  if (previewBus) previewBus.group.visible = busView;
+  player.group.visible = !busView;
+  $('selection').hidden = busView || S.started;
+  const car = busView ? previewBus : player;
+  car.interior.visible = false;
+  const card = $('card').getBoundingClientRect();
+  const vertical = card.width > innerWidth * 0.74 || (innerHeight > innerWidth && innerWidth <= 960);
+  const width = vertical ? innerWidth : innerWidth - card.right;
+  const height = vertical ? Math.max(110, card.top) : innerHeight;
+  const fov = 43;
+  const d = Math.max(car.sp.L * 0.95, Math.max(car.sp.L * 1.28 / width, car.height * 1.85 / height) *
+    innerHeight / (2 * Math.tan(fov * Math.PI / 360)));
+  const yaw = car.yaw + 0.72;
+  camera.fov = fov;
+  camera.setViewOffset(innerWidth, innerHeight, vertical ? 0 : -card.right / 2, vertical ? (innerHeight - height) / 2 : -innerHeight * 0.032, innerWidth, innerHeight);
+  camera.position.set(car.x - Math.sin(yaw) * d, car.y + car.height * 0.51 + d * 0.22, car.z - Math.cos(yaw) * d);
+  camera.lookAt(car.x, car.y + car.height * 0.47, car.z);
+  sky.position.copy(camera.position);
+}
 function updateCamera(dt) {
+  if (S.menu) { preview(); return; }
   const fx = Math.sin(player.yaw), fz = Math.cos(player.yaw);
   player.interior.visible = S.cam === 1;
+  document.body.classList.toggle('cockpit', S.cam === 1);
   if (S.cam === 1) {
     const e = player.eye.clone(); player.group.localToWorld(e);
     camera.position.copy(e);
     const look = player.yaw + player.steer * 0.35 + camOrbit;
-    camera.lookAt(e.x + Math.sin(look) * 10, e.y - 0.6, e.z + Math.cos(look) * 10);
+    camera.lookAt(e.x + Math.sin(look) * 10, e.y - 0.6 + 10 * player.slope, e.z + Math.cos(look) * 10);
     if (camera.fov !== 68) { camera.fov = 68; camera.updateProjectionMatrix(); resize(); }
     camOrbit *= Math.pow(0.1, dt); camInit = false; return;
   }
   if (camera.fov !== 60) { camera.fov = 60; camera.updateProjectionMatrix(); resize(); }
   if (drag == null) camOrbit *= Math.pow(0.15, dt);
   const sp = player.sp, yaw = player.yaw + camOrbit, bx = Math.sin(yaw), bz = Math.cos(yaw);
-  const dist = S.cam === 0 ? sp.L * 1.35 + 0.6 + player.speed * 0.03 : 40, hgt = S.cam === 0 ? 1.5 + sp.L * 0.15 + (sp.cab ? 1 : 0) + (sp.L > 8 ? 2.4 : 0) : 55;
-  const tgt = new THREE.Vector3(player.x - bx * dist, player.y + hgt, player.z - bz * dist);
+  const narrow = Math.max(0, 1 / camera.aspect - 1);
+  const dist = S.cam === 0 ? sp.L * 1.28 + 0.7 + player.speed * 0.04 + narrow * 1.28 : 40;
+  const hgt = S.cam === 0 ? player.height + 1.37 + narrow * 0.78 + (sp.L > 8 ? 1.2 : 0) : 55;
+  const tgt = new THREE.Vector3(player.x - bx * dist, player.y + hgt - Math.sin(player.slope) * dist, player.z - bz * dist);
   if (!camInit) { camPos.copy(tgt); camInit = true; }
   camPos.lerp(tgt, 1 - Math.exp(-dt * (S.cam === 0 ? 7 : 3)));
   camera.position.copy(camPos);
-  camera.lookAt(player.x + fx * 4.5, player.y + (S.cam === 0 ? 1.1 : 0), player.z + fz * 4.5);
+  camera.lookAt(player.x + fx * 5, player.y + (S.cam === 0 ? 0.94 - narrow * 0.59 + player.slope * 5 : 0), player.z + fz * 5);
 }
 
 // ---------- ループ ----------
@@ -800,7 +867,9 @@ function loop() {
   // メニュー・全体マップを開いている間は時間を止める
   const paused = S.started && (S.menu || S.bigmap);
   if (audio) audio.master.gain.setTargetAtTime(paused || S.muted ? 0 : 0.8, audio.ctx.currentTime, 0.05);
-  if (paused) { if (S.bigmap) drawBig(); renderer.render(scene, camera); return; }
+  player.contact.scale.set(player.sp.W * 1.45, player.sp.L * 1.25, 1);
+  player.contact.visible = !player.airborne;
+  if (paused) { if (S.menu) preview(); if (S.bigmap) drawBig(); renderer.render(scene, camera); return; }
   simTime += dt;
   if (S.tspeed > 0) S.tod = (S.tod + dt * S.tspeed / 3600) % 24;
   if (simTime - lastEnv > (S.tspeed >= 60 ? 0.25 : 2)) { lastEnv = simTime; applyEnvironment(); }
@@ -841,11 +910,15 @@ function loop() {
   const tx = Math.round(player.x / 4) * 4, tz = Math.round(player.z / 4) * 4;
   sun.target.position.set(tx, player.y, tz); sun.position.set(tx + sd.x * 350, player.y + sd.y * 350, tz + sd.z * 350);
   const fx2 = Math.sin(player.yaw), fz2 = Math.cos(player.yaw);
-  headL.position.set(player.x + fx2 * 2.2, player.y + 0.75, player.z + fz2 * 2.2); headL.target.position.set(player.x + fx2 * 24, player.y, player.z + fz2 * 24);
+  const nose = player.sp.L / 2 + 0.08;
+  headL.position.set(player.x + fx2 * nose, player.y + 0.75 + player.slope * nose, player.z + fz2 * nose); headL.target.position.set(player.x + fx2 * 24, player.y + player.slope * 24, player.z + fz2 * 24);
   sky.position.copy(camera.position);
   rainU.t.value = simTime; rainU.cam.value.copy(camera.position);
   const night = shared.uNight.value;
+  fill.position.set(player.x - 2 * fx2 - 2.4 * fz2, player.y + 5.5, player.z - 2 * fz2 + 2.4 * fx2);
+  fill.intensity = night * (S.menu ? 49 : 18);
   const lamps = player.lights(night, simTime);
+  if (previewBus?.group.visible) previewBus.lights(night, simTime);
   dN = 0;
   traffic.render(night, simTime, glowPush);
   if (night > 0.05) {
@@ -867,7 +940,7 @@ function loop() {
   }
   for (const a of [dpos, dcol, dsz]) a.needsUpdate = true;
   dGlow.geometry.setDrawRange(0, dN);
-  if (S.started && frame % 2 === 0) { hud(info, lamps); if (bus && bus.active) busHud(); }
+  if (S.started && (frame % 2 === 0 || dt > 0.03)) { hud(info, lamps); if (bus && bus.active) busHud(); }
   if (S.bigmap && frame % 3 === 0) drawBig();
   if (S.started) updateAudio(dt);
   fpsT += dt; fpsN++;
@@ -884,7 +957,9 @@ function hud(info, lamps) {
   $('rpm').textContent = Math.round(player.rpm / 100) * 100 + ' rpm';
   $('bL').classList.toggle('on', lamps.onL); $('bR').classList.toggle('on', lamps.onR);
   $('gear').textContent = player.gear < 0 ? 'R' : player.gear === 0 ? 'N' : (p.trans === 'AT' ? 'D' : '') + player.gear;
-  $('road').innerHTML = `<b>${R2.name || '—'}</b>`;
+  $('road').firstElementChild.textContent = R2.name || '—';
+  $('assist').hidden = !(player.tcsOn || player.absOn);
+  $('assist').textContent = player.absOn ? 'ABS' : 'TCS';
   const D = player.dmg, col = (v) => (v < 0.05 ? '#3a4651' : v < 0.15 ? '#e0a020' : '#ff4a3d');
   $('dF').style.background = col(D.front); $('dR').style.background = col(D.rear); $('dL').style.background = col(D.left); $('dRt').style.background = col(D.right);
   $('dE').textContent = 'エンジン ' + Math.round(D.engine * 100) + '%'; $('dE').style.color = D.engine > 0.8 ? '' : D.engine > 0.4 ? '#e0a020' : '#ff4a3d';

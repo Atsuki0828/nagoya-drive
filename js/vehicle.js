@@ -23,6 +23,20 @@ function plateMap() {
   return map;
 }
 
+function dialMap() {
+  if (typeof document === 'undefined') return null;
+  const canvas = document.createElement('canvas'); canvas.width = canvas.height = 128;
+  const g = canvas.getContext('2d'); g.fillStyle = '#0c131a'; g.fillRect(0, 0, 128, 128);
+  g.translate(64, 64); g.rotate(-2.2);
+  for (let i = 0; i <= 32; i++) {
+    g.fillStyle = i > 27 ? '#ff725d' : '#bfe5ea';
+    g.fillRect(-1, -59, i % 4 ? 1.5 : 3, i % 4 ? 6 : 13);
+    g.rotate(4.4 / 32);
+  }
+  const tex = new THREE.CanvasTexture(canvas); tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
 // 共通マテリアル
 export function carMaterials() {
   return {
@@ -35,6 +49,8 @@ export function carMaterials() {
     plate: new THREE.MeshStandardMaterial({ map: plateMap(), color: 0xf1f0e6, roughness: 0.5, emissive: 0xffffff, emissiveIntensity: 0 }),
     tire: new THREE.MeshStandardMaterial({ color: 0x161616, roughness: 0.92 }),
     rim: new THREE.MeshStandardMaterial({ color: 0xb9bdc3, metalness: 0.9, roughness: 0.28 }),
+    dial: new THREE.MeshBasicMaterial({ map: dialMap(), color: 0xffffff }),
+    needle: new THREE.MeshBasicMaterial({ color: 0xff6547 }),
     interior: new THREE.MeshStandardMaterial({ color: 0x1d1e20, roughness: 0.9 }),
     seat: new THREE.MeshStandardMaterial({ color: 0x2a2724, roughness: 0.95 }),
     deco: {
@@ -82,7 +98,7 @@ export class PlayerCar {
     this.type = type; this.sp = SPECS[type];
     // 車種変更と修理で古いバッファを残さない。ホイールの形状は4輪で共有。
     const old = new Set();
-    this.group.traverse(o => { if (o.geometry) old.add(o.geometry); });
+    this.group.traverse(o => { if (o.geometry && !o.geometry.userData.shared) old.add(o.geometry); });
     for (const g of old) g.dispose();
     for (const c of [...this.body.children]) { this.body.remove(c); }
     for (const w of this.wheels || []) this.group.remove(w.pivot);
@@ -120,13 +136,35 @@ export class PlayerCar {
     this.seatY = yBelt - 0.05;
     ib(sp.W - 0.2, 0.22, 0.5, 0, yBelt - 0.02, zDash, I, -0.08);
     for (const sx of [-1, 1]) { ib(0.5, 0.12, 0.5, sx * 0.38, yBelt - 0.42, zDash - 0.85, M2.seat); ib(0.5, 0.65, 0.12, sx * 0.38, yBelt - 0.08, zDash - 1.12, M2.seat, -0.15); }
-    if (sp.L > 4) ib(sp.W - 0.3, 0.6, 0.15, 0, yBelt - 0.12, zDash - 1.95, M2.seat, -0.12);
+    if (sp.L > 4 && !sp.cab) ib(sp.W - 0.48, 0.5, 0.15, 0, yBelt - 0.205, zDash - 1.74, M2.seat, -0.12);
+    // ダッシュボード下と左右の内張りで、足元から路面が見えないようにする。
+    ib(sp.W - 0.08, 0.62, 0.43, 0, yBelt - 0.31, zDash);
+    ib(sp.W - 0.08, 0.045, 1.28, 0, yBelt - 0.58, zDash - 0.48);
+    for (const side of [-1, 1]) {
+      ib(0.1, 0.64, 1.55, side * (sp.W / 2 - 0.07), yBelt - 0.29, zDash - 0.7);
+      ib(0.045, 0.038, 1.51, side * (sp.W / 2 - 0.136), yBelt - 0.06, zDash - 0.7, M2.grille);
+    }
+    // メーターパネル。針の回転は実際の速度とエンジン回転数に連動する。
+    ib(0.43, 0.185, 0.09, -0.38, yBelt - 0.013, zDash - 0.266, M2.trim);
+    this.needles = [];
+    for (const x of [-0.482, -0.278]) {
+      const face = new THREE.Mesh(new THREE.CircleGeometry(0.081, 32), M2.dial);
+      face.rotation.y = Math.PI; face.position.set(x, yBelt - 0.005, zDash - 0.314);
+      this.interior.add(face);
+      const needle = new THREE.Mesh(new THREE.BoxGeometry(0.004, 0.062, 0.005), M2.needle);
+      needle.geometry.translate(0, 0.026, 0); needle.position.copy(face.position); needle.position.z -= 0.007;
+      this.interior.add(needle); this.needles.push(needle);
+    }
+    ib(0.23, 0.08, 0.05, 0.1, yBelt - 0.01, zDash - 0.29, M2.grille);
+    for (let i = 0; i < 4; i++) ib(0.21, 0.007, 0.012, 0.1, yBelt - 0.04 + i * 0.019, zDash - 0.32, M2.trim);
     this.steerWheel = new THREE.Mesh(new THREE.TorusGeometry(0.18, 0.024, 8, 28), I);
-    this.steerWheel.position.set(-0.38, yBelt + 0.0, zDash - 0.32); this.steerWheel.rotation.x = -0.5;
+    this.steerWheel.position.set(-0.38, yBelt - 0.035, zDash - 0.425); this.steerWheel.rotation.x = 0.38;
+    const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.064, 0.064, 0.05, 24), M2.trim);
+    hub.rotation.x = Math.PI / 2; this.steerWheel.add(hub);
     const sp2 = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.035, 0.02), I); this.steerWheel.add(sp2);
     this.interior.add(this.steerWheel);
     this.group.add(this.interior);
-    this.eye = new THREE.Vector3(-0.38, yBelt + (type === 'sports' ? 0.21 : type === 'bus' ? 0.68 : sp.cab ? 0.53 : type === 'sedan' || type === 'police' ? 0.28 : 0.43), zDash - 0.85);
+    this.eye = new THREE.Vector3(-0.38, yBelt + (type === 'sports' ? 0.235 : type === 'bus' ? 0.68 : sp.cab ? 0.53 : type === 'sedan' || type === 'police' ? 0.28 : 0.43), zDash - 0.85);
     // 状態
     this.dmg = { front: 0, rear: 0, left: 0, right: 0, engine: 1, total: 0 };
     this.lightsBroken = { head: false, tail: false };
@@ -301,7 +339,9 @@ export class PlayerCar {
     for (const w of this.wheels) {
       w.pivot.rotation.set(0, w.angle, w.camber * w.side);
     }
-    this.steerWheel.rotation.z = -this.steer * 6;
+    this.steerWheel.rotation.z = -this.steer * 12;
+    this.needles[0].rotation.z = -2.2 + 4.4 * Math.min(1, this.rpm / this.perf.redline);
+    this.needles[1].rotation.z = -2.2 + 4.4 * Math.min(1, this.speed * 3.6 / 240);
   }
   collideWorld() {
     const ground = this.y < 2.5;

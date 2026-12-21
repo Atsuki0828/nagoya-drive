@@ -20,8 +20,6 @@ const CSS = `
 #tBtns button, #bDoorBtn { pointer-events: auto; min-width: 42px; height: 38px; padding: 0 9px; border-radius: 10px; border: 1px solid rgba(255,255,255,.2); background: rgba(12,16,22,.6); color: #e9eef2; font: 700 13px 'Noto Sans JP'; backdrop-filter: blur(6px); }
 #bDoorBtn { position: absolute; right: calc(env(safe-area-inset-right) + 110px); bottom: calc(22px + min(22vh, 120px) + 12px); width: 104px; height: 46px; display: none; background: rgba(47,120,224,.55); }
 #bDoorBtn.on { display: block; }
-#tRot { position: fixed; left: 50%; top: 40%; transform: translate(-50%, -50%); padding: 12px 18px; border-radius: 12px; background: rgba(12,16,22,.8); color: #e9eef2; font: 600 14px 'Noto Sans JP'; z-index: 7; display: none; pointer-events: none; text-align: center; }
-@media (orientation: portrait) { body.touch.phone.driving #tRot { display: block; } }
 body.touch #cluster { transform: scale(.6); transform-origin: top right; top: calc(env(safe-area-inset-top) + 52px); bottom: auto; right: 6px; }
 body.touch #mapwrap { transform: scale(.62); transform-origin: top left; top: calc(env(safe-area-inset-top) + 8px); bottom: auto; left: 8px; }
 body.touch #dmg, body.touch #help, body.touch #fps { display: none !important; }
@@ -31,13 +29,47 @@ body.touch #busui .brow { white-space: normal; }
 body.touch #toasts { bottom: 48vh; }
 body.touch .toast { font-size: 12px; white-space: normal; max-width: 70vw; }
 body.touch #busui { top: calc(env(safe-area-inset-top) + 50px); transform: translateX(-50%) scale(.8); transform-origin: top center; }
-body.touch #card { margin: 0 auto; width: 94vw; max-height: 92vh; padding: 18px 18px 14px; }
-body.touch #card h1 { font-size: 40px; }
-body.touch.phone #card .jp { display: none; } body.touch.phone #card h1 { font-size: 30px; } body.touch.phone #card h1 br { display: none; } body.touch.phone #card h1 em { margin-left: 8px; }
-body.touch #go { position: sticky; bottom: 0; z-index: 2; box-shadow: 0 -10px 20px rgba(8,10,13,.9); }
-body.touch.phone .set { gap: 6px 10px; margin-bottom: 10px; }
-body.touch #menu { background: rgba(8,10,13,.88); }
-body.touch .pc-only { display: none; } body:not(.touch) .touch-only { display: none; }
+body.touch .pc-only { display:none; }
+body.touch #cluster { transform:scale(.72); }
+body.touch #nav { left:calc(50% - 80px); max-width:calc(100vw - 520px); }
+body.touch #nav::before { display:none; }
+body.touch #busui { width:min(425px,50vw); }
+body.touch #tBtns button { min-height:41px; }
+#tBtns button.active { border-color:var(--aoi); color:var(--aoi); }
+#tShift { right:calc(env(safe-area-inset-right) + 110px); bottom:calc(30px + min(22vh,120px)); display:flex; gap:6px; }
+#tShift[hidden] { display:none; }
+#tShift button { width:48px; height:44px; font-size:22px; background:#101d29b8; }
+@media(max-width:820px) {
+  body.touch #nav { display:none; }
+  #tBtns { gap:4px; }
+  #tBtns button { min-width:37px; padding:0 7px; }
+  body.touch #cluster { transform:scale(.61); }
+  body.touch #mapwrap { transform:scale(.56); }
+}
+@media(orientation:portrait) {
+  #tBtns { left:8px; justify-content:space-between; }
+  #tBtns button { flex:1; min-width:0; padding:0 3px; }
+  body.touch #nav { display:none; }
+  body.touch #mapwrap { top:calc(env(safe-area-inset-top) + 58px); }
+  body.touch #cluster { top:calc(env(safe-area-inset-top) + 60px); }
+  body.touch #busui { top:calc(env(safe-area-inset-top) + 170px); width:110vw; }
+  #tSteer .wheel { left:5vw; bottom:calc(env(safe-area-inset-bottom) + 22px); width:34vw; height:34vw; }
+  #tSteer .hint { display:none; }
+  #tGas,#tBrake { bottom:calc(env(safe-area-inset-bottom) + 22px); width:20vw; font-size:12px; }
+  #tGas { right:4vw; height:24dvh; }
+  #tBrake { right:26vw; height:17dvh; }
+  #bDoorBtn,#tShift { right:26vw; bottom:calc(env(safe-area-inset-bottom) + 17dvh + 32px); }
+  #tShift button { width:10vw; }
+  body.touch #toasts { bottom:28dvh; width:90vw; }
+}
+@media(max-height:490px) {
+  body.touch #busui { transform:translateX(-50%) scale(.7); width:52vw; }
+  body.touch #busui .brow { gap:6px; }
+  body.touch #toasts { bottom:30vh; }
+  #tBrake,#bDoorBtn { width:84px; }
+  #tBrake,#tShift,#bDoorBtn { right:calc(env(safe-area-inset-right) + 94px); }
+  #tGas { width:62px; }
+}
 `;
 
 export function setupTouch(keys, press, getS) {
@@ -47,10 +79,10 @@ export function setupTouch(keys, press, getS) {
   const tc = document.createElement('div'); tc.id = 'tc';
   tc.innerHTML = `<div id="tSteer" class="pad"><div class="hint">左右にスライドでハンドル</div><div class="wheel"></div></div>
     <div id="tBrake" class="pad pedal">ブレーキ</div><div id="tGas" class="pad pedal">アクセル</div>
+    <div id="tShift" class="pad" hidden><button data-k="KeyZ" aria-label="シフトダウン">−</button><button data-k="KeyX" aria-label="シフトアップ">＋</button></div>
     <div id="tBtns"><button data-k="KeyQ">◀</button><button data-k="KeyH">⚠</button><button data-k="KeyE">▶</button><button data-k="KeyC">視点</button><button data-k="KeyM">地図</button><button data-k="KeyR">修理</button><button data-k="Escape">≡</button></div>`;
   document.body.appendChild(tc);
   const door = document.getElementById('bDoorBtn'); if (door) { tc.appendChild(door); door.onclick = () => press('KeyO'); }
-  const rot = document.createElement('div'); rot.id = 'tRot'; rot.textContent = '横向きにすると運転しやすくなります'; document.body.appendChild(rot);
   // ハンドル（触れた位置からの横移動量）
   const pad = document.getElementById('tSteer'), wheel = pad.querySelector('.wheel');
   let sid = null, x0 = 0;
@@ -58,17 +90,19 @@ export function setupTouch(keys, press, getS) {
   pad.addEventListener('pointerdown', (e) => { sid = e.pointerId; x0 = e.clientX; pad.setPointerCapture(sid); keys.steer = 0; e.preventDefault(); });
   pad.addEventListener('pointermove', (e) => { if (e.pointerId !== sid) return; const v = Math.max(-1, Math.min(1, (e.clientX - x0) / range())); keys.steer = -v; wheel.style.transform = `rotate(${v * 120}deg)`; });
   const end = (e) => { if (e.pointerId !== sid) return; sid = null; delete keys.steer; wheel.style.transform = ''; };
-  pad.addEventListener('pointerup', end); pad.addEventListener('pointercancel', end);
+  pad.addEventListener('pointerup', end); pad.addEventListener('pointercancel', end); pad.addEventListener('lostpointercapture', end);
   // ペダル
   for (const [id, k] of [['tGas', 'up'], ['tBrake', 'down']]) {
     const el = document.getElementById(id);
     el.addEventListener('pointerdown', (e) => { el.setPointerCapture(e.pointerId); keys[k] = true; el.classList.add('down'); e.preventDefault(); });
     const up = () => { keys[k] = false; el.classList.remove('down'); };
-    el.addEventListener('pointerup', up); el.addEventListener('pointercancel', up);
+    el.addEventListener('pointerup', up); el.addEventListener('pointercancel', up); el.addEventListener('lostpointercapture', up);
+    addEventListener('blur', up);
   }
-  tc.querySelectorAll('#tBtns button').forEach((b) => { b.addEventListener('click', (e) => { e.preventDefault(); press(b.dataset.k); }); });
+  tc.querySelectorAll('button[data-k]').forEach((b) => { b.addEventListener('click', (e) => { e.preventDefault(); press(b.dataset.k); }); });
   // 表示の切り替え
-  const loop = () => { const S = getS(); const on = S.started && !S.menu && !S.bigmap; tc.classList.toggle('on', on); document.body.classList.toggle('driving', on); requestAnimationFrame(loop); };
+  const shift = document.getElementById('tShift');
+  const loop = () => { const S = getS(); shift.hidden = !S.manual; const on = S.started && !S.menu && !S.bigmap; tc.classList.toggle('on', on); document.body.classList.toggle('driving', on); requestAnimationFrame(loop); };
   loop();
   // 画面のスクロール・ズームを防ぐ
   document.addEventListener('touchmove', (e) => { if (!e.target.closest('#card, #bmbox, #busres')) e.preventDefault(); }, { passive: false });

@@ -16,28 +16,28 @@
   .panel { background: var(--glass); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); border: 1px solid var(--line); border-radius: 14px; }
   #hud { position: fixed; inset: 0; pointer-events: none; opacity: 0; transition: opacity .6s; }
   #hud.on { opacity: 1; }
-  #cluster { position: absolute; right: 22px; bottom: 22px; width: 310px; padding: 14px 18px 12px; display: grid; grid-template-columns: 1fr auto; gap: 4px 14px; align-items: end; }
-  #spd { font-family: 'Rajdhani', sans-serif; font-weight: 700; font-size: 84px; line-height: .8; letter-spacing: -2px; font-variant-numeric: tabular-nums; }
+  #cluster { position: absolute; right: 22px; bottom: 22px; width: 262px; padding: 14px 16px 12px; display: grid; grid-template-columns: 1fr auto; gap: 4px 14px; align-items: end; }
+  #spd { font-family: 'Rajdhani', sans-serif; font-weight: 700; font-size: 68px; line-height: .8; letter-spacing: -2px; font-variant-numeric: tabular-nums; }
   #spd.over { color: var(--amber); } #spd.way { color: var(--red); }
-  #unit { font-family: 'Rajdhani'; font-size: 15px; color: var(--sub); letter-spacing: 2px; margin-left: 4px; }
-  #limit { width: 62px; height: 62px; border-radius: 50%; background: #fff; border: 7px solid #d6161c; color: #1446a0; display: grid; place-items: center; font: 700 26px 'Rajdhani'; justify-self: end; }
+  #unit { font-family: 'Rajdhani',sans-serif; font-size: 15px; color: var(--sub); letter-spacing: 2px; margin-left: 4px; }
+  #limit { width: 62px; height: 62px; border-radius: 50%; background: #fff; border: 7px solid #d6161c; color: #1446a0; display: grid; place-items: center; font: 700 26px 'Rajdhani',sans-serif; justify-self: end; }
   #bar { grid-column: 1 / -1; height: 5px; border-radius: 3px; background: rgba(255,255,255,.08); overflow: hidden; margin-top: 8px; }
   #bar i { display: block; height: 100%; width: 0; background: linear-gradient(90deg, var(--aoi), #9ef7e2); }
   #bar i.red { background: linear-gradient(90deg, var(--amber), var(--red)); }
   #row { grid-column: 1 / -1; display: flex; justify-content: space-between; align-items: center; margin-top: 6px; font-size: 12px; color: var(--sub); }
-  #gear { font: 700 22px 'Rajdhani'; color: var(--txt); min-width: 34px; text-align: center; }
-  #rpm { font: 600 13px 'Rajdhani'; letter-spacing: 1px; }
+  #gear { font: 700 22px 'Rajdhani',sans-serif; color: var(--txt); min-width: 34px; text-align: center; }
+  #rpm { font: 600 13px 'Rajdhani',sans-serif; letter-spacing: 1px; }
   .blk { font-size: 22px; color: #3b4148; line-height: 1; }
   .blk.on { color: #39e36b; text-shadow: 0 0 10px #39e36b; }
-  #dmg { position: absolute; right: 344px; bottom: 22px; padding: 12px 14px; display: grid; justify-items: center; gap: 6px; font-size: 11px; color: var(--sub); }
+  #dmg { position: absolute; right: 294px; bottom: 22px; padding: 12px 14px; display: grid; justify-items: center; gap: 6px; font-size: 11px; color: var(--sub); }
   #car { position: relative; width: 44px; height: 84px; }
   #car i { position: absolute; background: #3a4651; border-radius: 4px; }
   #dF { left: 4px; right: 4px; top: 0; height: 16px; } #dR { left: 4px; right: 4px; bottom: 0; height: 16px; }
   #dL { left: 0; top: 19px; bottom: 19px; width: 10px; } #dRt { right: 0; top: 19px; bottom: 19px; width: 10px; }
   #nav { position: absolute; top: 18px; left: 50%; transform: translateX(-50%); padding: 8px 18px; display: flex; gap: 16px; align-items: center; font-size: 14px; white-space: nowrap; }
   #nav b { font-weight: 700; font-size: 16px; } #nav .sep { width: 1px; height: 18px; background: var(--line); }
-  #clock { font: 700 18px 'Rajdhani'; letter-spacing: 1px; } #wx { color: var(--sub); }
-  #mapwrap { position: absolute; left: 22px; bottom: 22px; width: 230px; height: 230px; overflow: hidden; border-radius: 50%; }
+  #clock { font: 700 18px 'Rajdhani',sans-serif; letter-spacing: 1px; } #wx { color: var(--sub); }
+  #mapwrap { position: absolute; left: 22px; bottom: 22px; width: 182px; height: 182px; overflow: hidden; border-radius: 50%; }
   #map { width: 100%; height: 100%; display: block; }
   #toasts { position: absolute; left: 50%; bottom: 130px; transform: translateX(-50%); display: flex; flex-direction: column-reverse; gap: 8px; align-items: center; }
   .toast { padding: 9px 16px 9px 14px; font-size: 14px; border-radius: 10px; background: rgba(12,16,22,.8); border-left: 4px solid var(--sub); animation: tin .25s ease-out; white-space: nowrap; }
@@ -53,7 +53,7 @@
   #bmwrap { position: relative; }
   #bmctl { position: absolute; right: 8px; top: 8px; display: flex; flex-direction: column; gap: 5px; align-items: stretch; }
   #bmctl button { min-width: 40px; height: 34px; padding: 0 8px; border-radius: 8px; border: 1px solid rgba(255,255,255,.2); background: rgba(12,16,22,.75); color: var(--txt); font: 700 14px 'Noto Sans JP'; cursor: pointer; }
-  #bmzoom { text-align: center; font: 700 12px 'Rajdhani'; color: var(--sub); background: rgba(12,16,22,.6); border-radius: 6px; padding: 2px 0; }
+  #bmzoom { text-align: center; font: 700 12px 'Rajdhani',sans-serif; color: var(--sub); background: rgba(12,16,22,.6); border-radius: 6px; padding: 2px 0; }
   #bmjump { display: flex; flex-wrap: wrap; gap: 6px; max-width: min(78vh, 86vw); }
   #bmjump button { padding: 5px 10px; border-radius: 8px; border: 1px solid var(--line); background: rgba(255,255,255,.05); color: var(--txt); font: 500 12px 'Noto Sans JP'; cursor: pointer; }
   #bmjump button:hover { background: rgba(47,224,184,.16); border-color: rgba(47,224,184,.5); color: var(--aoi); }
@@ -68,58 +68,28 @@
   #busui.on { display: block; }
   #busui .brow { display: flex; justify-content: space-between; align-items: center; gap: 14px; white-space: nowrap; }
   #busui .brow.sub { color: var(--sub); font-size: 12px; margin-top: 4px; }
-  #busui .brow.sub b { color: var(--txt); font: 700 15px 'Rajdhani'; }
+  #busui .brow.sub b { color: var(--txt); font: 700 15px 'Rajdhani',sans-serif; }
   #bRoute { font: 700 15px 'Noto Sans JP'; display: inline-flex; align-items: center; gap: 6px; } #bRoute i { width: 12px; height: 12px; border-radius: 3px; display: inline-block; }
-  .bnx { font-size: 14px; } .bnx b { font-size: 20px; margin: 0 4px; } #bDist { color: var(--aoi); font: 700 16px 'Rajdhani'; }
+  .bnx { font-size: 14px; } .bnx b { font-size: 20px; margin: 0 4px; } #bDist { color: var(--aoi); font: 700 16px 'Rajdhani',sans-serif; }
   #bDoor { padding: 2px 8px; border-radius: 6px; background: rgba(255,255,255,.08); font-size: 12px; } #bDoor.open { background: rgba(47,120,224,.5); }
   .bprog { height: 4px; background: rgba(255,255,255,.08); border-radius: 2px; margin-top: 6px; overflow: hidden; } .bprog i { display: block; height: 100%; width: 0; background: var(--aoi); }
   #busres { position: fixed; inset: 0; display: none; place-items: center; background: rgba(6,8,11,.7); z-index: 6; }
   #busres.on { display: grid; }
   #busresbox { padding: 20px 24px; min-width: min(420px, 90vw); }
   .rtitle { font: 700 18px 'Noto Sans JP'; display: flex; align-items: center; gap: 8px; margin-bottom: 12px; } .rtitle i { width: 14px; height: 14px; border-radius: 3px; }
-  .rrow { display: flex; justify-content: space-between; padding: 6px 0; border-bottom: 1px solid var(--line); font-size: 14px; color: var(--sub); } .rrow b { color: var(--txt); font: 700 18px 'Rajdhani'; }
+  .rrow { display: flex; justify-content: space-between; padding: 6px 0; border-bottom: 1px solid var(--line); font-size: 14px; color: var(--sub); } .rrow b { color: var(--txt); font: 700 18px 'Rajdhani',sans-serif; }
   .rbest { margin-top: 10px; color: var(--amber); font-weight: 700; } .rbest.dim { color: var(--sub); font-weight: 400; }
   .rbtns { display: flex; gap: 8px; margin-top: 16px; flex-wrap: wrap; } .rbtns button { flex: 1; padding: 10px; border-radius: 10px; border: 1px solid var(--line); background: rgba(255,255,255,.06); color: var(--txt); font: 700 13px 'Noto Sans JP'; cursor: pointer; }
   body:not(.touch) #bDoorBtn { display: none !important; }
-  #fps { position: absolute; top: 18px; left: 22px; font: 600 12px 'Rajdhani'; color: var(--sub); padding: 6px 10px; }
-  #menu { position: fixed; inset: 0; display: flex; align-items: center; background: linear-gradient(90deg, rgba(8,10,13,.93) 0%, rgba(8,10,13,.72) 48%, rgba(8,10,13,.05) 100%); transition: opacity .5s; z-index: 5; }
-  #menu.hide { opacity: 0; pointer-events: none; }
-  #card { margin-left: 6vw; width: min(500px, 88vw); max-height: 94vh; overflow-y: auto; padding: 26px 28px 22px; scrollbar-width: thin; }
-  #card h1 { margin: 0; font: 700 58px/0.9 'Rajdhani'; letter-spacing: 3px; }
-  #card h1 em { font-style: normal; color: var(--aoi); }
-  #card .jp { margin: 10px 0 16px; color: var(--sub); font-size: 13px; letter-spacing: 1px; line-height: 1.6; }
-  .tabs { display: flex; gap: 6px; margin-bottom: 14px; }
-  .tab { flex: 1; padding: 8px; border-radius: 9px; border: 1px solid var(--line); background: transparent; color: var(--sub); font: 700 13px 'Noto Sans JP'; cursor: pointer; }
-  .tab.on { background: rgba(47,224,184,.14); color: var(--aoi); border-color: rgba(47,224,184,.4); }
-  .pane { display: none; } .pane.on { display: block; }
-  .set { display: grid; grid-template-columns: 96px 1fr; gap: 10px 14px; align-items: center; font-size: 13px; margin-bottom: 18px; }
-  .set label, .trow label { color: var(--sub); }
-  .seg { display: flex; gap: 4px; flex-wrap: wrap; }
-  .seg button { flex: 1; min-width: 50px; padding: 6px 8px; border-radius: 8px; border: 1px solid var(--line); background: rgba(255,255,255,.04); color: var(--txt); font: 500 13px 'Noto Sans JP'; cursor: pointer; }
-  .seg button.on { background: var(--txt); color: #0b0d10; border-color: var(--txt); font-weight: 700; }
-  input[type=range] { width: 100%; accent-color: var(--aoi); }
-  select { width: 100%; padding: 8px; border-radius: 8px; background: #151a20; color: var(--txt); border: 1px solid var(--line); font: 500 13px 'Noto Sans JP'; }
-  .val { font: 700 14px 'Rajdhani'; color: var(--txt); margin-left: 6px; white-space: nowrap; min-width: 74px; display: inline-block; text-align: right; }
-  .val.mod { color: var(--amber); }
-  .trow { display: grid; grid-template-columns: 118px 1fr; gap: 10px; align-items: center; font-size: 12.5px; margin: 6px 0; }
-  .tv { display: flex; align-items: center; }
-  #swatches { display: flex; gap: 6px; } #swatches button { width: 24px; height: 24px; border-radius: 50%; border: 2px solid rgba(255,255,255,.25); cursor: pointer; }
-  .tunehead { display: flex; justify-content: space-between; align-items: baseline; margin: 14px 0 6px; font-size: 13px; color: var(--sub); }
-  .tunehead b { font: 700 22px 'Rajdhani'; color: var(--txt); }
-  #tunereset { width: 100%; margin: 10px 0 4px; padding: 9px; border-radius: 10px; border: 1px solid rgba(255,176,32,.5); background: rgba(255,176,32,.08); color: var(--amber); font: 700 13px 'Noto Sans JP'; cursor: pointer; }
-  #go { width: 100%; padding: 14px; border: 0; border-radius: 12px; background: var(--aoi); color: #062019; font: 900 16px 'Noto Sans JP'; letter-spacing: 2px; cursor: pointer; margin-top: 8px; }
-  #go:disabled { background: #2a3238; color: #8a96a0; cursor: wait; }
-  .keys { margin-top: 14px; display: grid; grid-template-columns: auto 1fr auto 1fr; gap: 6px 10px; font-size: 12px; color: var(--sub); }
-  kbd { font: 600 11px 'Rajdhani', monospace; background: rgba(255,255,255,.08); border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 5px; padding: 1px 6px; color: var(--txt); white-space: nowrap; }
-  .note { margin-top: 12px; font-size: 11px; color: #6f7c87; line-height: 1.6; }
-  .note a { color: #8fb4d0; }
+  #fps { position: absolute; top: 18px; left: 22px; font: 600 12px 'Rajdhani',sans-serif; color: var(--sub); padding: 6px 10px; }
 </style>
+<link rel="stylesheet" href="drive.css">
 <script type="importmap">{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js" } }</script>
 </head>
 <body>
 <canvas id="c"></canvas>
 <div id="flash"></div>
-<div id="bigmap"><div id="bmbox" class="panel"><div id="bmbar"><span>現在地　<b id="bmloc">—</b></span><span><span class="lg"><i style="background:#2fe0b8"></i>名古屋高速</span><span class="lg"><i style="background:#c9b37a"></i>幹線道路</span><span class="lg"><i style="background:transparent;border:1px dashed #2fe0b8;height:8px"></i>交通シミュレーション範囲(1km)</span><span class="lg"><i style="background:#ff4a3d;width:8px;height:8px;border-radius:50%"></i>オービス</span></span><span><span id="bmhint">ホイール／ピンチで拡大・ドラッグで移動・タップでワープ</span>　M / Esc で閉じる <button id="bmclose" style="margin-left:8px;padding:3px 10px;border-radius:8px;border:1px solid var(--line);background:rgba(255,255,255,.06);color:var(--txt);cursor:pointer">✕</button></span></div><div id="bmwrap"><canvas id="bm"></canvas><div id="bmctl"><button id="bmin">＋</button><button id="bmout">－</button><button id="bmhere">現在地</button><button id="bmall">全体</button><span id="bmzoom">×1.0</span></div></div><div id="bmjump"></div></div></div>
+<div id="bigmap"><div id="bmbox" class="panel"><div id="bmbar"><span>現在地　<b id="bmloc">—</b></span><span><span class="lg"><i style="background:#2fe0b8"></i>名古屋高速</span><span class="lg"><i style="background:#c9b37a"></i>幹線道路</span><span class="lg"><i style="background:transparent;border:1px dashed #2fe0b8;height:8px"></i>交通シミュレーション範囲(1km)</span><span class="lg"><i style="background:#ff4a3d;width:8px;height:8px;border-radius:50%"></i>オービス</span></span><span><span id="bmhint">ホイール／ピンチで拡大・ドラッグで移動・タップでワープ</span> <button id="bmclose" aria-label="全体マップを閉じる">✕</button></span></div><div id="bmwrap"><canvas id="bm"></canvas><div id="bmctl"><button id="bmin">＋</button><button id="bmout">－</button><button id="bmhere">現在地</button><button id="bmall">全体</button><span id="bmzoom">×1.0</span></div></div><div id="bmjump"></div></div></div>
 <div id="travel"><div>移動中…<small id="travelto"></small></div></div>
 <div id="busres"><div class="panel" id="busresbox"><div id="busresbody"></div><div class="rbtns"><button id="bAgain">もう一度</button><button id="bOther">別の系統を選ぶ</button><button id="bFree">自由走行に戻る</button></div></div></div>
 <button id="bDoorBtn">ドア 開/閉</button>
@@ -130,7 +100,7 @@
     <div class="brow sub"><span id="bTurn"></span><span>乗客 <b id="bPax">0 / 60</b>　得点 <b id="bScore">0</b></span></div></div>
   <div id="fps" class="panel" style="display:none"></div>
   <div id="nav" class="panel"><span id="road"><b>—</b></span><span class="sep"></span><span id="clock">16:00</span><span id="wx">晴れ</span></div>
-  <div id="help" class="panel">M：全体マップ　Esc：設定・チューニング</div>
+  <div id="help" class="panel"><button id="openMap"><kbd>M</kbd> 地図</button><button id="openMenu"><kbd>Esc</kbd> 設定</button></div>
   <div id="mapwrap" class="panel"><canvas id="map" width="440" height="440"></canvas></div>
   <div id="toasts"></div>
   <div id="dmg" class="panel"><div id="car"><i id="dF"></i><i id="dL"></i><i id="dRt"></i><i id="dR"></i></div><span id="dE">エンジン 100%</span></div>
@@ -138,29 +108,32 @@
     <div><span id="spd">0</span><span id="unit">km/h</span></div>
     <div id="limit">50</div>
     <div id="bar"><i></i></div>
-    <div id="row"><span class="blk" id="bL">◀</span><span id="rpm">800 rpm</span><span id="gear">D1</span><span id="cam">追従</span><span class="blk" id="bR">▶</span></div>
+    <div id="row"><span class="blk" id="bL">◀</span><span id="rpm">800 rpm</span><span id="gear">D1</span><span id="cam">追従</span><span id="assist" hidden></span><span class="blk" id="bR">▶</span></div>
   </div>
 </div>
 <div id="menu">
   <div id="card" class="panel">
-    <h1>NAGOYA<br><em>DRIVE</em></h1>
-    <div class="jp">名古屋駅から東へ10km四方を、国土交通省 PLATEAU の道路面・建物データと OpenStreetMap から再現。名駅〜栄・東区は PLATEAU LOD2 の立体建物（屋根は航空写真）、名古屋城・MIRAI TOWER・ナゴヤドームは作り込みモデル。名古屋高速を含む。</div>
-    <div class="tabs"><button class="tab on" data-p="p1">走行設定</button><button class="tab" data-p="p2">車両・チューニング</button><button class="tab" data-p="p3">操作</button></div>
+    <header>
+      <div class="brand"><svg width="41" height="32" viewBox="0 0 41 32" fill="currentColor" aria-hidden="true"><path d="M0 31 12 1h7L7 31Zm11 0L23 1h7L18 31Zm11 0L34 1h7L29 31Z"/></svg><h1>NAGOYA <em>DRIVE</em></h1></div>
+      <div class="jp">名古屋ドライブシミュレーター</div>
+    </header>
+    <div class="tabs"><button class="tab on" data-p="p1">走行設定</button><button class="tab" data-p="p2">車両設定</button><button class="tab" data-p="p3">操作方法</button></div>
+    <div id="settings">
     <div class="pane on" id="p1">
       <div class="set">
-        <label>モード</label><div class="seg" id="mode"><button data-v="free">自由走行</button><button data-v="bus">路線バス運転士</button></div>
-        <div id="routeRow" style="display:none;grid-column:1/-1"><select id="route"></select><div style="font-size:11px;color:#6f7c87;margin-top:4px;line-height:1.5">停留所で待っているお客さんを乗せて得点を稼ぎます。停留所の前でしっかり止まって <b>O</b>（スマホは「ドア」）でドアを開け、乗り降りが済んだら閉めて発車。急ブレーキ・急ハンドル・信号無視・衝突・乗り残しは減点です。</div></div>
-        <label>時刻</label><div><input id="tod" type="range" min="0" max="24" step="0.05"><span class="val" id="todv"></span></div>
+        <label>モード</label><div class="seg" id="mode"><button data-v="free">自由走行</button><button data-v="bus">路線バス</button></div>
+        <div id="routeRow" style="display:none;grid-column:1/-1"><select id="route"></select><div style="font-size:11px;color:var(--sub);margin-top:4px;line-height:1.5">停留所で待っているお客さんを乗せて得点を稼ぎます。停留所の前でしっかり止まって <b>O</b>（スマホは「ドア」）でドアを開け、乗り降りが済んだら閉めて発車。急ブレーキ・急ハンドル・信号無視・衝突・乗り残しは減点です。</div></div>
+        <label for="tod">時刻</label><div class="tv"><input id="tod" type="range" min="0" max="24" step="0.05"><span class="val" id="todv"></span></div>
         <label>時間の流れ</label><div class="seg" id="tspd"><button data-v="0">止める</button><button data-v="1">実時間</button><button data-v="60">60倍</button></div>
         <label>天気</label><div class="seg" id="wxs"><button data-v="clear">晴れ</button><button data-v="cloudy">くもり</button><button data-v="rain">雨</button></div>
-        <label>交通量</label><div><input id="dens" type="range" min="20" max="300" step="10"><span class="val" id="densv" style="min-width:96px"></span><div style="font-size:11px;color:#6f7c87;margin-top:2px">自車を中心とした1km四方の台数（範囲外の車は計算しません）</div></div>
+        <label for="dens">交通量</label><div class="tv"><input id="dens" type="range" min="20" max="300" step="10"><span class="val" id="densv" style="min-width:82px"></span></div>
         <label>画質</label><div class="seg" id="qual"><button data-v="high">高</button><button data-v="mid">標準</button><button data-v="low">軽量</button></div>
         <label>ルール案内</label><div class="seg" id="rules"><button data-v="1">表示</button><button data-v="0">非表示</button></div>
       </div>
     </div>
     <div class="pane" id="p2">
       <div class="set" style="margin-bottom:8px">
-        <label>車種</label><select id="cartype"></select>
+        <label for="cartype">車種</label><select id="cartype"></select>
         <label>ボディ色</label><div id="swatches"></div>
       </div>
       <div class="tunehead"><span>エンジン・駆動系・シャシー</span><span>最高出力 <b id="ps">0</b> PS</span></div>
@@ -182,8 +155,14 @@
       <div class="note touch-only" style="color:var(--aoi)">スマホ・タブレット: 左下の円を左右にスライドしてハンドル、右下のペダルでアクセル・ブレーキ。右上のボタンでウインカー・視点・地図・修理・メニュー。横向きがおすすめです。</div>
       <div class="note">左側通行・右ハンドル。ATは停止中にSを長押しでR、Wを長押しでDに戻ります。ぶつかると車体がへこみ、ガラスが割れ、バンパーやミラーが外れます。前から強くぶつけるとエンジンが壊れて出力が落ちます。</div>
     </div>
-    <button id="go" disabled>読み込み中…</button>
+    </div>
+    <button id="go" disabled aria-live="polite">読み込み中…</button>
     <div class="note">地図データ © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>（ODbL）／ 道路・建物: 3D都市モデル（<a href="https://www.mlit.go.jp/plateau/">Project PLATEAU</a>）国土交通省</div>
+  </div>
+  <div id="selection">
+    <button id="prevCar" aria-label="前の車種">‹</button>
+    <div><b id="modelName">セダン</b><span id="modelSpec"></span></div>
+    <button id="nextCar" aria-label="次の車種">›</button>
   </div>
 </div>
 <script type="module" src="js/main.js"></script>

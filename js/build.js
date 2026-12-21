@@ -237,10 +237,11 @@ function initShared() {
       }
     }
   };
+  g.translate(51.2, 0); g.scale(0.8, 1);
   for (const angle of [-0.92, 0.92, -0.48, 0.48, 0]) branch(256, 394, 84, angle, 4);
   const parts = [];
   for (let i = 0; i < 4; i++) {
-    const plane = new THREE.PlaneGeometry(2.75, 2.95);
+    const plane = new THREE.PlaneGeometry(3.27, 2.95);
     plane.rotateX(i % 2 ? -0.13 : 0.13); plane.rotateY(i * Math.PI / 4); parts.push(plane);
   }
   crownGeo = mergeGeos(parts);
