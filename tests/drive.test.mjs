@@ -1,0 +1,96 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { Scene } from 'three';
+import { PlayerCar, carMaterials } from '../js/vehicle.js';
+import { SPECS } from '../js/carspecs.js';
+
+function vehicle(type = 'sedan', speed = 0) {
+  const car = new PlayerCar(new Scene(), carMaterials(), { sparks() {} });
+  car.build(type);
+  car.place(0, 0, 0);
+  car.vz = speed;
+  return car;
+}
+function run(car, seconds, input, wet = false, fps = 120) {
+  for (let i = 0; i < Math.round(seconds * fps); i++) car.step(1 / fps, input, wet);
+}
+
+test('全車種で発進・変速・制動でき、雨天は停止距離が長くなる', () => {
+  for (const type of Object.keys(SPECS)) {
+    function distance(wet) {
+      const car = vehicle(type);
+      for (let i = 0; i < 3600 && car.u < 60 / 3.6; i++) car.step(1 / 120, { up: true }, wet);
+      assert.ok(car.u >= 60 / 3.6 && car.gear >= 1, type);
+      const start = car.z;
+      for (let i = 0; i < 1200 && car.u > 0; i++) car.step(1 / 120, { down: true }, wet);
+      assert.equal(car.u, 0, type);
+      assert.equal(car.gear, 1);
+      assert.ok(Math.abs(car.x) < 1e-5);
+      return car.z - start;
+    }
+    const dry = distance(false);
+    assert.ok(dry > 10 && dry < 30, type);
+    assert.ok(distance(true) > dry, type);
+  }
+});
+
+test('ATは停止後の長押しで後退し、後退中の左操舵では負のヨーが出る', () => {
+  const c = vehicle();
+  run(c, 0.3, { down: true });
+  assert.equal(c.gear, 1);
+  run(c, 0.7, { down: true, left: true });
+  assert.equal(c.gear, -1);
+  assert.ok(c.u < 0 && c.r < 0);
+  assert.ok(c.wheels[0].angle > c.wheels[1].angle);
+  run(c, 2, { up: true });
+  assert.ok(c.gear > 0 && c.u > 0);
+});
+
+test('左旋回で右側に荷重が移り、左右の軌道は対称', () => {
+  const a = vehicle('sedan', 16), b = vehicle('sedan', 16);
+  run(a, 2, { steer: 0.5 }); run(b, 2, { steer: -0.5 });
+  assert.ok(a.x > 0 && a.wheels[1].load > a.wheels[0].load);
+  assert.ok(Math.abs(a.x + b.x) < 1e-6 && Math.abs(a.z - b.z) < 1e-6);
+  const c = vehicle('sedan', 16);
+  run(c, 2, { steer: 0.5 }, false, 240);
+  assert.ok(Math.hypot(a.x - c.x, a.z - c.z) < 0.2);
+});
+
+test('MTでニュートラルの空ぶかしと走行中の後退ギア禁止', () => {
+  const c = vehicle();
+  c.perf.trans = 'MT';
+  run(c, 1, { up: true, shiftDown: true });
+  assert.ok(c.rpm > 5000 && c.speed === 0 && c.gear === 0);
+  c.vz = 12;
+  run(c, 0.1, { shiftDown: true });
+  assert.equal(c.gear, 0);
+});
+
+test('坂道、サイドブレーキ、空中、接触後の再配置', () => {
+  const c = vehicle();
+  c.slope = 0.12;
+  run(c, 1, {});
+  assert.ok(c.u < 0);
+  run(c, 1, { space: true });
+  assert.equal(c.speed, 0);
+  c.place(0, 0, 0); c.airborne = true;
+  run(c, 1, { up: true });
+  assert.equal(c.speed, 0);
+  c.vz = 12;
+  c.hitStatic(0, 2.4, 0, -1, 0.02);
+  assert.ok(c.vz < 0 && c.speed < 2 && c.pending);
+  c.place(0, 0, 0);
+  assert.ok(!c.pending && !c.events.length && c.speed === 0);
+});
+
+test('TCSが強い駆動力を絞り、ABSが雨天のロックを抑える', () => {
+  const c = vehicle('sports');
+  run(c, 0.6, { up: true }, true);
+  assert.ok(c.tcsOn && !c.spin);
+  c.perf.tcs = 'OFF';
+  run(c, 0.2, { up: true }, true);
+  assert.ok(!c.tcsOn && c.spin);
+  c.vz = 22;
+  run(c, 0.2, { down: true }, true);
+  assert.ok(c.absOn && !c.tcsOn);
+});

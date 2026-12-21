@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { SPECS, defaultPerf } from './carspecs.js';
 import { buildCar, wheelGeo, deform } from './carmodel.js';
 import { surfaceAt, nearestElevated, M } from './map.js';
+import { driveStep } from './dynamics.js';
 import { clamp } from './util.js';
 
 const G = 9.81;
@@ -63,6 +64,10 @@ export class PlayerCar {
   build(type, keepPerf = false) {
     if (!keepPerf || this.type !== type) this.perf = defaultPerf(type);
     this.type = type; this.sp = SPECS[type];
+    // 車種変更と修理で古いバッファを残さない。ホイールの形状は4輪で共有。
+    const old = new Set();
+    this.group.traverse(o => { if (o.geometry) old.add(o.geometry); });
+    for (const g of old) g.dispose();
     for (const c of [...this.body.children]) { this.body.remove(c); }
     for (const w of this.wheels || []) this.group.remove(w.pivot);
     if (this.interior) this.group.remove(this.interior);
@@ -108,10 +113,18 @@ export class PlayerCar {
     this.dmg = { front: 0, rear: 0, left: 0, right: 0, engine: 1, total: 0 };
     this.lightsBroken = { head: false, tail: false };
     this.pending = null; this.lastDeform = 0;
+    this.height = sp.cab ? 2.77 : Math.max(...sp.top.map(point => point[1]));
+    this.cgHeight = Math.min(1.12, this.height * 0.36);
     this.Iz = this.perf.mass * (sp.L * sp.L + sp.W * sp.W) / 12;
   }
   place(x, z, yaw, y = 0) {
-    Object.assign(this, { x, z, y, yaw, vx: 0, vz: 0, r: 0, vy: 0, gear: 1, rpm: 900, throttle: 0, brake: false, steer: 0, blink: null, ax: 0, lastSurfY: y, revHold: 0, shiftT: 0, spin: false, airborne: false });
+    Object.assign(this, { x, z, y, yaw, vx: 0, vz: 0, r: 0, vy: 0, gear: 1, rpm: this.perf.idle, throttle: 0, brakeInput: 0, brake: false, steer: 0, blink: null, ax: 0, ay: 0, slope: 0, rollV: 0, pitchV: 0, rollRate: 0, pitchRate: 0, onRoad: true, revHold: 0, shiftT: 0, spin: false, airborne: false, tcsOn: false, absOn: false, slipAngle: 0 });
+    this.group.position.set(x, y, z);
+    this.group.rotation.set(0, yaw, 0);
+    this.body.rotation.set(0, 0, 0);
+    this.pending = null;
+    this.events.length = 0;
+    for (const w of this.wheels) { w.angle = w.omega = 0; w.pivot.rotation.set(0, 0, 0); }
   }
   get speed() { return Math.hypot(this.vx, this.vz); }
   get u() { return this.vx * Math.sin(this.yaw) + this.vz * Math.cos(this.yaw); }
@@ -137,106 +150,12 @@ export class PlayerCar {
   // 1ステップの物理
   step(dt, inp, wet) {
     if (!(dt > 1e-6)) return;
-    const p = this.perf, sp = this.sp, m = p.mass;
-    const L = sp.wb, a = L * (1 - p.weightF), b = L * p.weightF;
-    const sn = Math.sin(this.yaw), cs = Math.cos(this.yaw);
-    let u = this.vx * sn + this.vz * cs, v = this.vx * cs - this.vz * sn;
-    // ステアリング
-    const steerIn = typeof inp.steer === 'number' ? inp.steer : (inp.left ? 1 : 0) - (inp.right ? 1 : 0);
-    const lock = p.steer * Math.PI / 180;
-    const maxS = lock / (1 + u * u / 700);
-    this.steer += clamp(steerIn * maxS - this.steer, -(steerIn ? 1.7 : 2.6) * dt, (steerIn ? 1.7 : 2.6) * dt);
-    const pull = (this.wheels[0].toe + this.wheels[1].toe) * 0.5;
-    const delta = this.steer + pull;
-    // 変速
-    const absU = Math.abs(u);
-    let thr = 0, brk = 0;
-    if (p.trans === 'AT') {
-      if (this.gear >= 1) {
-        if (inp.up) thr = 1;
-        if (inp.down) { if (u > 0.4) brk = 1; else { brk = 1; this.revHold += dt; if (this.revHold > 0.4 && absU < 0.4) { this.gear = -1; this.revHold = 0; } } } else this.revHold = 0;
-      } else {
-        if (inp.down) thr = 1;
-        if (inp.up) { if (u < -0.4) brk = 1; else { brk = 1; this.revHold += dt; if (this.revHold > 0.3 && absU < 0.4) { this.gear = 1; this.revHold = 0; } } } else this.revHold = 0;
-      }
-      // 自動変速
-      if (this.gear >= 1 && this.shiftT <= 0) {
-        const up = thr > 0.5 ? p.redline * 0.93 : p.peakRpm * 0.9 + 600;
-        const rpmNow = absU / sp.wr * this.ratio() * 60 / (2 * Math.PI);
-        if (rpmNow > up && this.gear < p.gears.length) { this.gear++; this.shiftT = 0.35; }
-        else if (this.gear > 1) { const dn = absU / sp.wr * this.ratio(this.gear - 1) * 60 / (2 * Math.PI); if (dn < (thr > 0.5 ? p.redline * 0.7 : p.peakRpm * 0.55)) { this.gear--; this.shiftT = 0.3; } }
-      }
-    } else {
-      if (inp.up) thr = 1; if (inp.down) brk = 1;
-      if (inp.shiftUp) { if (this.gear < p.gears.length) { this.gear = this.gear === -1 ? 0 : this.gear + 1; this.shiftT = 0.25; } inp.shiftUp = false; }
-      if (inp.shiftDown) { if (this.gear > -1) { this.gear = this.gear === 1 ? 0 : this.gear - 1; if (this.gear === 0 && absU > 2) this.gear = 1; this.shiftT = 0.25; } inp.shiftDown = false; }
-    }
-    if (this.shiftT > 0) { this.shiftT -= dt; thr *= 0.25; }
-    this.throttle = thr; this.brake = brk > 0 || inp.space;
-    // エンジン
-    const ratio = this.ratio();
-    let wheelRpm = absU / sp.wr * ratio * 60 / (2 * Math.PI);
-    const idle = p.idle || 750;
-    let rpm = ratio ? Math.max(wheelRpm, idle + thr * (absU < 3 ? 2200 : 0) * (1 - absU / 3)) : idle + thr * (p.redline - idle);
-    rpm = Math.min(rpm, p.redline * 1.02);
-    this.rpm += (rpm - this.rpm) * Math.min(1, dt * 12);
-    let Te = this.engineTorque(this.rpm) * thr * this.dmg.engine;
-    if (this.rpm >= p.redline) Te = 0;
-    if (thr < 0.05 && ratio) Te = -0.07 * p.torque * (this.rpm / p.redline);
-    let Fdrive = ratio ? Te * ratio * 0.88 / sp.wr * Math.sign(this.gear) : 0;
-    // クリープ
-    if (p.trans === 'AT' && thr === 0 && brk === 0 && !inp.space && absU < 1.8 && this.gear !== 0) Fdrive += m * 0.65 * Math.sign(this.gear) * (1 - absU / 1.8);
-    // 荷重
-    const down = p.down * 0.6 * u * u;
-    const hcg = 0.5;
-    const dF = clamp(m * this.ax * hcg / L, -m * G * 0.35, m * G * 0.35);
-    const Fzf = m * G * p.weightF + down * 0.45 - dF, Fzr = m * G * (1 - p.weightF) + down * 0.55 + dF;
-    const mu = p.grip * (wet ? 0.72 : 1);
-    const shF = p.drive === 'FF' ? 1 : p.drive === 'FR' ? 0 : 0.4;
-    let Fxf = Fdrive * shF, Fxr = Fdrive * (1 - shF);
-    const Fb = p.brake * brk * (absU > 0.15 ? -Math.sign(u) : 0);
-    Fxf += Fb * 0.66; Fxr += Fb * 0.34;
-    let hand = inp.space ? 1 : 0;
-    if (hand) Fxr += -Math.sign(u) * mu * Fzr * 0.85 * (absU > 0.2 ? 1 : 0);
-    const lf = mu * Fzf, lr = mu * Fzr;
-    if (p.tcs === 'ON' && Fdrive !== 0) {
-      const df = Fdrive * shF, dr = Fdrive * (1 - shF);
-      const k = Math.min(1, shF > 0 ? lf * 0.96 / Math.abs(df || 1) : 1, shF < 1 ? lr * 0.96 / Math.abs(dr || 1) : 1);
-      if (k < 1) { Fxf -= df * (1 - k); Fxr -= dr * (1 - k); this.tcsOn = true; } else this.tcsOn = false;
-    }
-    this.spin = Math.abs(Fxr) > lr * 1.02 || Math.abs(Fxf) > lf * 1.02;
-    Fxf = clamp(Fxf, -lf, lf); Fxr = clamp(Fxr, -lr, lr);
-    // 横力（摩擦円）
-    const Fyfm = Math.sqrt(Math.max(0, lf * lf - Fxf * Fxf)) + 1, Fyrm = Math.sqrt(Math.max(0, lr * lr - Fxr * Fxr)) * (hand ? 0.35 : 1) * (this.spin && shF < 1 ? 0.55 : 1) + 1;
-    let Fyf = 0, Fyr = 0;
-    const uu = Math.max(absU, 0.6);
-    const af = Math.atan2(v + a * this.r, uu) - delta * Math.sign(u || 1), ar = Math.atan2(v - b * this.r, uu);
-    Fyf = -Fyfm * Math.tanh(af * 11 * Fzf / Fyfm); Fyr = -Fyrm * Math.tanh(ar * 12 * Fzr / Fyrm);
-    const drag = 0.5 * 1.2 * p.cd * 2.3 * u * Math.abs(u), roll = absU > 0.05 ? 0.013 * m * G * Math.sign(u) : 0;
-    const cd = Math.cos(delta), sd = Math.sin(delta);
-    let du = (Fxf * cd - Fyf * sd + Fxr - drag - roll) / m + v * this.r;
-    let dv = (Fyf * cd + Fxf * sd + Fyr) / m - u * this.r;
-    let dr = (a * (Fyf * cd + Fxf * sd) - b * Fyr) / this.Iz;
-    const u0 = u;
-    u += du * dt; v += dv * dt; this.r += dr * dt;
-    if ((brk || hand) && u0 * u < 0 && Math.abs(Fdrive) < 1) u = 0;
-    if (absU < 0.05 && !thr && (brk || hand)) u = 0;
-    // 低速では運動学モデルへ
-    const k = clamp((absU - 1.0) / 3, 0, 1);
-    const rKin = u * Math.tan(delta) / L;
-    this.r = this.r * k + rKin * (1 - k);
-    v = v * k + (rKin * b) * (1 - k) * 0;
-    this.ax = (u - u0) / dt;
-    this.yaw += this.r * dt;
-    const s2 = Math.sin(this.yaw), c2 = Math.cos(this.yaw);
-    this.vx = u * s2 + v * c2; this.vz = u * c2 - v * s2;
-    this.x += this.vx * dt; this.z += this.vz * dt;
-    this.slipAngle = Math.atan2(v, Math.max(1, absU));
+    driveStep(this, dt, inp, wet);
   }
 
   // ---------- 衝突 ----------
   circles() {
-    const sn = Math.sin(this.yaw), cs = Math.cos(this.yaw), sp = this.sp, r = sp.W / 2, n = sp.L > 5 ? 4 : 3, out = [];
+    const sn = Math.sin(this.yaw), cs = Math.cos(this.yaw), sp = this.sp, r = sp.W / 2, n = Math.max(3, Math.ceil((sp.L - sp.W) / (1.6 * r)) + 1), out = [];
     for (let i = 0; i < n; i++) { const t = (i / (n - 1) - 0.5) * (sp.L - sp.W); out.push([this.x + sn * t, this.z + cs * t, r]); }
     return out;
   }
@@ -312,7 +231,7 @@ export class PlayerCar {
     mesh.geometry.computeBoundingBox();
     const c = mesh.geometry.boundingBox.getCenter(new THREE.Vector3());
     const wp = mesh.localToWorld(c.clone());
-    mesh.geometry = mesh.geometry.clone(); mesh.geometry.translate(-c.x, -c.y, -c.z);
+    mesh.geometry.translate(-c.x, -c.y, -c.z);
     mesh.getWorldQuaternion(wq);
     this.body.remove(mesh);
     this.meshes = this.meshes.filter((x) => x !== mesh);
@@ -328,6 +247,14 @@ export class PlayerCar {
     const h = dt / sub;
     for (let i = 0; i < sub; i++) {
       this.step(h, inp, wet);
+      // 車体だけをばね・ダンパーで傾ける。左旋回では右側、制動時は前側が沈む。
+      const stiffness = 12 / Math.sqrt(this.height);
+      const roll = clamp(this.ay * this.cgHeight * 0.014, -0.105, 0.105);
+      const pitch = clamp(-this.ax * this.cgHeight * 0.009, -0.06, 0.075);
+      this.rollRate += (stiffness ** 2 * (roll - this.rollV) - 1.45 * stiffness * this.rollRate) * h;
+      this.pitchRate += (stiffness ** 2 * (pitch - this.pitchV) - 1.6 * stiffness * this.pitchRate) * h;
+      this.rollV += this.rollRate * h; this.pitchV += this.pitchRate * h;
+      for (const w of this.wheels) w.spin.rotation.x += w.omega * h;
       this.collideWorld();
       traffic.collidePlayer(this);
     }
@@ -338,19 +265,23 @@ export class PlayerCar {
     let ty = s.y;
     if (!s.onRoad && this.y > 2.5) ty = this.y; // 高架の外（壁で押し戻される前）
     this.onRoad = s.onRoad; this.roadEdge = s.e; this.roadS = s.s; this.roadLat = s.lat; this.roadT = [s.tx, s.tz];
-    if (ty < this.y - 0.8) { this.vy -= G * dt; this.y = Math.max(ty, this.y + this.vy * dt); if (this.y === ty) { if (this.vy < -5) this.impact(this.x, this.z, 0, 0, this.perf.mass * -this.vy * 0.3, 0, 0); this.vy = 0; } }
+    this.airborne = ty < this.y - 0.8;
+    if (this.airborne) { this.vy -= G * dt; this.y = Math.max(ty, this.y + this.vy * dt); if (this.y === ty) { if (this.vy < -5) this.impact(this.x, this.z, 0, 0, this.perf.mass * -this.vy * 0.3, 0, 0); this.vy = 0; } }
     else { this.y += (ty - this.y) * Math.min(1, dt * 14); this.vy = 0; }
-    const yf = surfaceAt(this.x + sn * sp.wb / 2, this.z + cs * sp.wb / 2, this.y).y, yr = surfaceAt(this.x - sn * sp.wb / 2, this.z - cs * sp.wb / 2, this.y).y;
-    const slope = s.onRoad || this.y < 1 ? Math.atan2(yf - yr, sp.wb) : 0;
-    const latA = this.u * this.r;
-    this.rollV = (this.rollV || 0) + (clamp(-latA * 0.008, -0.06, 0.06) - (this.rollV || 0)) * Math.min(1, dt * 6);
-    this.pitchV = (this.pitchV || 0) + (clamp(-this.ax * 0.005, -0.04, 0.05) - (this.pitchV || 0)) * Math.min(1, dt * 6);
+    // surfaceAt の戻り値は共有されるため、次の照会の前に値を読み取る。
+    const heightAt = z => {
+      const h = surfaceAt(this.x + sn * z, this.z + cs * z, this.y).y;
+      return Math.abs(h - ty) < 0.3 * sp.wb ? h : ty;
+    };
+    const frontZ = sp.L / 2 - sp.fo;
+    const rise = heightAt(frontZ) - heightAt(frontZ - sp.wb);
+    const slope = Math.atan2(rise, sp.wb);
+    this.slope += ((this.onRoad && ty > 0.15 ? slope : 0) - this.slope) * (1 - Math.exp(-dt * 12));
     this.group.position.set(this.x, this.y, this.z);
     this.group.rotation.set(0, 0, 0); this.group.rotateY(this.yaw); this.group.rotateX(-slope);
     this.body.rotation.set(this.pitchV, 0, this.rollV);
     for (const w of this.wheels) {
-      w.spin.rotation.x += this.u * dt / w.r * (w.side > 0 ? 1 : 1);
-      w.pivot.rotation.set(0, (w.front ? this.steer : 0) + w.toe, w.camber * w.side);
+      w.pivot.rotation.set(0, w.angle, w.camber * w.side);
     }
     this.steerWheel.rotation.z = -this.steer * 6;
   }
@@ -362,16 +293,18 @@ export class PlayerCar {
         const s = surfaceAt(cx, cz, this.y);
         if (!s.onRoad) {
           const ne = nearestElevated(cx, cz, this.y);
-          if (ne) { const pen = ne.d + 0.3; this.hitStatic(cx - ne.nx * rr, cz - ne.nz * rr, -ne.nx, -ne.nz, Math.max(0, pen), 3); }
+          if (ne) { const pen = ne.d + rr; this.hitStatic(cx + ne.nx * rr, cz + ne.nz * rr, -ne.nx, -ne.nz, Math.max(0, pen), 3); }
         }
         continue;
       }
-      const ks = new Set();
+      const ks = new Set(), visited = new Set();
       for (const ox of [-rr, rr]) for (const oz of [-rr, rr]) ks.add(M.gk(Math.floor((cx + ox) / M.WG), Math.floor((cz + oz) / M.WG)));
       let onRoad = null;
       for (const k of ks) {
         const ws = M.walls.get(k); if (!ws) continue;
         for (const w of ws) {
+          if (visited.has(w)) continue;
+          visited.add(w);
           const [x0, z0, x1, z1, kind] = w;
           if (kind === 1) { if (onRoad === null) onRoad = surfaceAt(cx, cz, this.y).onRoad; if (onRoad) continue; }
           const dx = x1 - x0, dz = z1 - z0, L2 = dx * dx + dz * dz || 1e-9;
@@ -438,9 +371,9 @@ export class FX {
   debris(mesh, pos, quat, vx, vy, vz) {
     this.scene.add(mesh); mesh.position.copy(pos); mesh.quaternion.copy(quat);
     this.debrisList.push({ mesh, vx, vy, vz, wx: (Math.random() - 0.5) * 6, wy: (Math.random() - 0.5) * 6, wz: (Math.random() - 0.5) * 6, rest: false });
-    if (this.debrisList.length > 40) { const d = this.debrisList.shift(); this.scene.remove(d.mesh); }
+    if (this.debrisList.length > 40) { const d = this.debrisList.shift(); this.scene.remove(d.mesh); d.mesh.geometry.dispose(); }
   }
-  clearDebris() { for (const d of this.debrisList) this.scene.remove(d.mesh); this.debrisList = []; }
+  clearDebris() { for (const d of this.debrisList) { this.scene.remove(d.mesh); d.mesh.geometry.dispose(); } this.debrisList = []; }
   update(dt, push) {
     for (let i = 0; i < this.N; i++) {
       if (this.life[i] <= 0) continue;

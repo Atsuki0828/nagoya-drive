@@ -176,7 +176,7 @@ function resetToRoad(repair) {
       if (d < bd) { bd = d; best = { p }; }
     }
   }
-  if (repair) { player.build(S.type, true); player.paint.color.set(S.color); fx.clearDebris(); }
+  if (repair) { player.build(player.type, true); fx.clearDebris(); }
   if (best) player.place(best.p.x, best.p.z, Math.atan2(best.p.tx, best.p.tz), best.p.y);
 }
 // オービス（名古屋高速と幹線道路）
@@ -270,11 +270,11 @@ const keys = {};
 const KMAP = { KeyW: 'up', ArrowUp: 'up', KeyS: 'down', ArrowDown: 'down', KeyA: 'left', ArrowLeft: 'left', KeyD: 'right', ArrowRight: 'right', Space: 'space' };
 addEventListener('keydown', (e) => {
   if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT')) return;
-  if (KMAP[e.code]) { keys[KMAP[e.code]] = true; e.preventDefault(); }
+  if (!S.menu && !S.bigmap && KMAP[e.code]) { keys[KMAP[e.code]] = true; e.preventDefault(); }
   if (e.repeat) return;
   if ((e.code === 'Escape' || e.code === 'KeyP') && S.bigmap) { toggleBigMap(); return; }
   if (e.code === 'Escape' || e.code === 'KeyP') { if (S.started) toggleMenu(); return; }
-  if (S.menu || !player) return;
+  if (S.menu || !player || traveling || (S.bigmap && e.code !== 'KeyM')) return;
   if (e.code === 'KeyQ') player.blink = player.blink === 'L' ? null : 'L';
   if (e.code === 'KeyE') player.blink = player.blink === 'R' ? null : 'R';
   if (e.code === 'KeyH') player.blink = player.blink === 'H' ? null : 'H';
@@ -289,7 +289,8 @@ addEventListener('keydown', (e) => {
   if (e.code === 'KeyF') { const f = $('fps'); f.style.display = f.style.display === 'none' ? '' : 'none'; }
 });
 addEventListener('keyup', (e) => { if (KMAP[e.code]) keys[KMAP[e.code]] = false; });
-addEventListener('blur', () => { for (const k in keys) keys[k] = false; });
+function clearKeys() { for (const k in keys) delete keys[k]; }
+addEventListener('blur', clearKeys);
 let drag = null, camOrbit = 0;
 $('c').addEventListener('pointerdown', (e) => { if (e.pointerType === 'mouse') drag = e.clientX; });
 addEventListener('pointerup', () => { drag = null; });
@@ -337,7 +338,9 @@ function renderTune() {
     const lab = document.createElement('label'); lab.textContent = t.label; row.appendChild(lab);
     if (t.options) {
       const s = document.createElement('div'); s.className = 'seg';
-      for (const o of t.options) { const b = document.createElement('button'); b.textContent = o; b.className = p[t.k] === o ? 'on' : ''; b.onclick = () => { p[t.k] = o; renderTune(); }; s.appendChild(b); }
+      for (const o of t.options) { const b = document.createElement('button'); b.textContent = o; b.className = p[t.k] === o ? 'on' : ''; b.onclick = () => { p[t.k] = o;
+        if (t.k === 'trans' && o === 'AT' && player.gear === 0) player.gear = player.u < -0.1 ? -1 : 1;
+        renderTune(); }; s.appendChild(b); }
       row.appendChild(s);
     } else {
       const wrap = document.createElement('div'); wrap.className = 'tv';
@@ -354,7 +357,7 @@ function renderTune() {
 function toggleMenu() {
   S.menu = !S.menu; $('menu').classList.toggle('hide', !S.menu);
   if (S.menu) { $('tod').value = S.tod; $('todv').textContent = fmtT(S.tod); }
-  for (const k in keys) keys[k] = false;
+  clearKeys();
 }
 $('go').onclick = () => {
   const wantBus = S.wantMode === 'bus', ri = +$('route').value;
@@ -478,7 +481,7 @@ function toggleBigMap() {
   if (!mapCanvas || !S.started || traveling) return;
   S.bigmap = !S.bigmap; $('bigmap').classList.toggle('on', S.bigmap);
   if (S.bigmap) { buildJumpButtons(); drawBig(); }
-  for (const k in keys) keys[k] = false;
+  clearKeys();
 }
 
 // ---------- ファストトラベル ----------
@@ -517,7 +520,7 @@ async function teleport(p, label, before = null) {
   traveling = true;
   $('travelto').textContent = label; $('travel').classList.add('on');
   if (S.bigmap) { S.bigmap = false; $('bigmap').classList.remove('on'); }
-  for (const k in keys) keys[k] = false;
+  clearKeys();
   await tick0();
   if (before) before();
   player.place(p.x, p.z, p.yaw, p.y || 0);
@@ -544,7 +547,10 @@ async function startBus(i) {
   $('travelto').textContent = '系統を準備中…'; $('travel').classList.add('on'); await tick0();
   const pos = bus.start(i);
   if (!pos) { $('travel').classList.remove('on'); toast('この系統の経路を作れませんでした', 'bad'); return; }
+  if (S.mode !== 'bus') S.freePerf = player.perf;
   S.mode = 'bus'; S.route = i;
+  document.querySelector('[data-p="p1"]').click();
+  document.querySelector('[data-p="p2"]').disabled = true;
   await teleport(pos, ROUTES[i].id + '系統　' + bus.r.stops[0].name + ' 方面', () => { player.build('bus'); player.paint.color.set(0xf3f2ec); fx.clearDebris(); });
   $('busui').classList.add('on'); $('bDoorBtn') && $('bDoorBtn').classList.add('on');
   const st = bus.r.stops[0];
@@ -555,7 +561,14 @@ function stopBus(toFree = true) {
   if (!bus.active && !bus.r) return;
   bus.stop(); bus.r = null; S.mode = 'free';
   $('busui').classList.remove('on'); $('busres').classList.remove('on'); $('bDoorBtn') && $('bDoorBtn').classList.remove('on');
-  if (toFree) { const keep = { x: player.x, z: player.z, yaw: player.yaw, y: player.y }; player.build(S.type); player.paint.color.set(S.color); player.place(keep.x, keep.z, keep.yaw, keep.y); }
+  document.querySelector('[data-p="p2"]').disabled = false;
+  if (toFree) { const keep = { x: player.x, z: player.z, yaw: player.yaw, y: player.y }; player.build(S.type); player.paint.color.set(S.color); player.place(keep.x, keep.z, keep.yaw, keep.y);
+    if (S.freePerf) {
+      player.perf = S.freePerf;
+      player.Iz = player.perf.mass * (player.sp.L ** 2 + player.sp.W ** 2) / 12;
+    }
+    renderTune();
+  }
 }
 function showResult() {
   const r = bus.r, t = (k, v) => `<div class="rrow"><span>${k}</span><b>${v}</b></div>`;
@@ -796,7 +809,7 @@ function loop() {
   if (bus && bus.active && bus.door) inp = { space: true };
   if (traveling) { renderer.render(scene, camera); return; }
   if (S.started) player.update(dt, inp, { wet: S.weather === 'rain' }, traffic);
-  else player.update(dt, {}, { wet: false }, traffic);
+  // 出発前は place() で設定した位置を保ち、クリープと衝突を開始しない。
   traffic.update(dt, simTime, S.started ? player : null);
   chunks.update(player.x, player.z, 1);
   if (world.updateSignals(simTime)) refreshStaticGlow();
