@@ -1,4 +1,5 @@
 // ランドマーク（自作モデル）: 名古屋城天守・小天守、中部電力 MIRAI TOWER、ナゴヤドーム
+import { buildStreetDetails } from './streets.js';
 import * as THREE from 'three';
 import { mergeGeos } from './carmodel.js';
 import { tex } from './util.js';
@@ -326,6 +327,7 @@ export function buildSkyBoat(scene) {
 
 export function buildLandmarks(scene) {
   const wheelNight = buildSkyBoat(scene);
+  const streetNight = buildStreetDetails(scene);
   const castle = buildCastle(scene), tower = buildTower(scene), dome = buildDome(scene);
   // 夜間のライトアップ
   const glow = [];
@@ -334,6 +336,7 @@ export function buildLandmarks(scene) {
     glow,
     setNight(k) {
       wheelNight(k);
+      streetNight(k);
       tower.steel.emissiveIntensity = k * 0.38; tower.glass.emissiveIntensity = k * 0.32; dome.band.emissiveIntensity = k * 0.29;
       castle.wall.emissive.setRGB(1, 0.92, 0.8).multiplyScalar(k * 0.35); castle.roof.emissive.setRGB(0.3, 0.5, 0.45).multiplyScalar(k * 0.25);
     },

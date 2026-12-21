@@ -84,7 +84,7 @@
   #fps { position: absolute; top: 18px; left: 22px; font: 600 12px 'Rajdhani',sans-serif; color: var(--sub); padding: 6px 10px; }
 </style>
 <link rel="stylesheet" href="drive.css">
-<script type="importmap">{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js" } }</script>
+<script type="importmap">{ "imports": { "./js/landmarks.js":"./js/landmarks.js?v=streets2", "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js" } }</script>
 </head>
 <body class="loading">
 <canvas id="c"></canvas>
@@ -118,7 +118,7 @@
   <div id="card" class="panel">
     <header>
       <div class="brand"><svg width="41" height="32" viewBox="0 0 41 32" fill="currentColor" aria-hidden="true"><path d="M0 31 12 1h7L7 31Zm11 0L23 1h7L18 31Zm11 0L34 1h7L29 31Z"/></svg><h1>NAGOYA <em>DRIVE</em></h1></div>
-      <div class="jp">名古屋ドライブシミュレーター</div>
+      <div class="jp">名古屋ドライブシミュレーター · 街並み 02</div>
     </header>
     <div class="tabs" aria-label="設定の切り替え"><button class="tab on" data-p="p1">走行設定</button><button class="tab" data-p="p2">車両設定</button><button class="tab" data-p="p3">操作方法</button></div>
     <div id="settings" inert>
