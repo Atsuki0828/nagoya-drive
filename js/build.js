@@ -7,6 +7,29 @@ import { mergeGeos } from './carmodel.js';
 
 // 用途 → 外観  0:オフィス 1:マンション 2:住宅 3:公共施設 4:倉庫・工場、+8 で1階が店舗
 // USE: 0不明 1業務 2商業 3宿泊 4商業系複合 5住宅 6共同住宅 7店舗併用住宅 8店舗併用共同住宅 9作業所併用住宅 10官公庁 11文教厚生 12運輸倉庫 13工場 14農林 15供給処理 16防衛 17その他
+// 低4ビットは従来の用途。上位に地区と個別外装を詰め、LOD1/2で同じ規則を使う。
+export function district(x, z) {
+  if (z > 610 && z < 1440 && x > -3130 && x < -2050) return 4; // 大須
+  if (z < -670 || z > 600) return 0;
+  if (x < -3930) return 1; // 名駅
+  if (x < -2740) return 2; // 納屋橋・伏見
+  if (x < -1780) return 3; // 栄・錦
+  if (x > 80 && x < 760 && z > 150) return 5; // 今池
+  if (x >= 760 && x < 3200 && z > 120) return 6; // 覚王山・本山
+  return 0;
+}
+
+// 500m区画の頂点中心と高さで識別。近隣の低層棟は対象外。
+export function facadeCode(b) {
+  const { cx:x, cz:z, h } = b;
+  let special = 0;
+  if (h > 185 && x > -4690 && x < -4510 && z > -310 && z < 115) special = 1; // JR駅ビル群
+  if (h > 220 && Math.abs(x+4346)<48 && Math.abs(z-51)<45) special = 2; // ミッドランド
+  if (h > 140 && Math.abs(x+4299)<42 && Math.abs(z-318)<42) special = 3; // スパイラル
+  if (h > 42 && Math.abs(x+2297)<41 && Math.abs(z-294)<47) special = 4; // 栄三越
+  return (special ? 0 : (b.style ?? styleOf(b))) + 16*district(x,z) + 128*special;
+}
+
 export function styleOf(b) {
   const u = b.u, h = b.h, s = Math.abs(Math.sin(b.cx * 12.9898 + b.cz * 78.233) * 43758.5453) % 1;
   switch (u) {
@@ -37,7 +60,10 @@ export function facadeMaterial(roofMap = null) {
         varying float vHeight; uniform sampler2D fStore, fA, pA, fB, pB, fC, pC, fD, pD, fE, pE; uniform float uNight; varying vec3 vWP; varying float vSeed; varying float vStyle; varying vec2 vDir;` + (roofMap ? '\nuniform sampler2D uRoof; varying vec2 vUv2;' : ''))
       .replace('#include <map_fragment>', `
         vec3 fEmis = vec3(0.0); float fRough = 0.9; float fMetal = 0.0;
-        float sv = floor(vStyle + 0.5); float shop = step(7.5, sv); float st = sv - shop * 8.0;
+        float code = floor(vStyle + 0.5);
+        float area = mod(floor(code / 16.0), 8.0);
+        float special = floor(code / 128.0);
+        float sv = mod(code, 16.0); float shop = step(7.5, sv); float st = sv - shop * 8.0;
         if (dot(vDir, vDir) < 0.25) {
           vec3 rc = st > 1.5 && st < 2.5 ? (vSeed < 0.3 ? vec3(0.22, 0.24, 0.27) : vSeed < 0.55 ? vec3(0.32, 0.22, 0.17) : vSeed < 0.75 ? vec3(0.2, 0.26, 0.36) : vec3(0.42, 0.42, 0.42)) : vec3(0.4, 0.4, 0.41) * (0.85 + 0.3 * vSeed);
           vec2 g = abs(fract(vWP.xz / 3.0) - 0.5);
@@ -57,11 +83,13 @@ export function facadeMaterial(roofMap = null) {
           vec2 uv = vec2(h / tile.x + floor(vSeed * 4.0) * 0.25, (y - shopH) / (floorH * 4.0));
           vec2 gx = dFdx(uv) * 0.496, gy = dFdy(uv) * 0.496;
           if (y < shopH) {
-            float bay = h / 8.4 + vSeed;
-            float id = floor(fract(vSeed * 37.1 + floor(bay) * 0.618) * 8.0);
+            float width = area == 4.0 || area == 5.0 ? 4.2 : area == 1.0 || area == 3.0 ? 10.4 : 7.3;
+            float bay = h / (width * (0.84 + 0.36 * vSeed)) + vSeed;
+            float id = area * 4.0 + floor(fract(vSeed * 37.1 + floor(bay) * 0.618) * 4.0);
+            if (fract(vSeed * 13.7) < 0.22 || area == 0.0) id = mod(id,4.0) + 28.0 * step(0.5,vSeed);
             vec2 local = vec2(fract(bay), y / shopH);
-            vec2 signUV = vec2(mod(id, 2.0), floor(id / 2.0)) * vec2(0.5, 0.25) + local * vec2(0.49, 0.244) + vec2(0.005, 0.003);
-            vec2 scale = vec2(tile.x / 8.4, 2.0 * floorH / shopH);
+            vec2 signUV = (vec2(mod(id, 4.0), floor(id / 4.0)) + local * 0.98 + 0.01) / vec2(4.0,8.0);
+            vec2 scale = vec2(tile.x / (2.0 * width * (0.84 + 0.36 * vSeed)), floorH / shopH);
             vec3 storefront = textureGrad(fStore, signUV, gx * scale, gy * scale).rgb;
             float signBand = step(0.775, local.y);
             float windowMask = step(0.05, local.x) * step(local.x, 0.95) * step(0.08, local.y) * step(local.y, 0.72);
@@ -79,6 +107,7 @@ export function facadeMaterial(roofMap = null) {
             fEmis = storefront * uNight * (signBand * 1.15 + windowMask * vec3(1.45, 1.14, 0.75));
           } else {
             float vi = floor(fract(vSeed * 7.13 + 0.37) * 4.0);
+            if (st == 0.0 && area > 0.0 && vSeed < 0.48) vi = mod(area-1.0,4.0);
             vec2 uvA = fract(uv) * 0.496 + 0.002 + vec2(mod(vi, 2.0), floor(vi / 2.0)) * 0.5;
             vec4 t, p;
             if (st < 0.5) { t = textureGrad(fA, uvA, gx, gy); p = textureGrad(pA, uvA, gx, gy); }
@@ -115,16 +144,43 @@ export function facadeMaterial(roofMap = null) {
             float streak = fract(sin(floor(h * 1.7) * 91.3 + vSeed * 17.0) * 4375.5);
             diffuseColor.rgb *= 1.0 - 0.07 * step(0.82, streak) * smoothstep(0.0, 1.0, fract(y / 23.0 + streak));
           }
+          if (special > 0.0) {
+            // 柱、横連窓、斜めの白い帯を実寸に近い間隔で重ねる。
+            float level = fract(y / (special == 4.0 ? 5.0 : 4.0));
+            float edge = max(0.012, fwidth(h) * 0.35);
+            float post = smoothstep(0.455-edge,0.48+edge,abs(fract(h/1.65)-0.5));
+            float stripe = step(level, special == 1.0 ? 0.33 : 0.09);
+            vec3 glass = mix(vec3(0.065,0.13,0.18),vec3(0.24,0.39,0.46),min(1.0,y/210.0));
+            vec3 trim = special == 2.0 ? vec3(0.18,0.23,0.26) : vec3(0.74,0.78,0.79);
+            if (special == 3.0) {
+              float angle = atan(vWP.z-318.0,vWP.x+4299.0);
+              stripe = max(stripe,step(0.79,fract(angle*0.477465-y/139.0)));
+            }
+            if (special == 4.0 && y > 6.0) {
+              stripe = max(stripe,step(level,0.86));
+              trim = vec3(0.69,0.61,0.50);
+            }
+            float frameMask = max(post,stripe);
+            diffuseColor.rgb = mix(glass,trim,frameMask);
+            fRough = mix(0.22,0.72,frameMask);
+            fEmis *= 1.0-frameMask;
+          }
         }` + (roofMap ? `
         { vec3 ph = texture2D(uRoof, vUv2).rgb; float isWall = step(0.25, dot(vDir, vDir));
           if (isWall < 0.5) { diffuseColor.rgb = ph * 1.05; fRough = 0.85; fMetal = 0.0; }
           else {
-            // 遠くは実写、近くは実写の色に合わせた細かい窓（実写は近くで見るとぼやけるため）
-            vec3 avg = texture(uRoof, vUv2, 2.5).rgb;
-            float far = smoothstep(70.0, 190.0, length(vWP - cameraPosition));
-            vec3 tinted = diffuseColor.rgb * clamp(0.77 + avg * 0.72, 0.78, 1.23);
-            far *= (1.0 - uNight * 0.7) * smoothstep(0.012, 0.085, dot(ph, vec3(0.333)));
-            diffuseColor.rgb = mix(tinted, ph, far);
+            // 近景でも写真の窓割りと色を残す。黒い欠損画素と夜間は生成面を補助に使う。
+            float distanceFade = smoothstep(35.0,175.0,length(vWP-cameraPosition));
+            float nearPhoto = special > 0.0 ? 0.32 : 0.62;
+            if (shop > 0.5 && vWP.y < 4.35) nearPhoto = 0.22;
+            float far = mix(nearPhoto,1.0,distanceFade);
+            // 元画像の細部を弱く強調し、明るい写真でも窓枠の濃淡を保つ。
+            vec3 low = texture2D(uRoof,vUv2,1.6).rgb;
+            ph = clamp(ph + (ph-low)*0.38*(1.0-distanceFade),0.0,1.0);
+            float grain = clamp(dot(diffuseColor.rgb,vec3(0.333))*2.0,0.28,1.4);
+            ph *= mix(grain,1.0,0.48+0.52*distanceFade);
+            far *= (1.0 - uNight * 0.55) * smoothstep(0.003, 0.045, dot(ph, vec3(0.333)));
+            diffuseColor.rgb = mix(diffuseColor.rgb, ph, far);
             fRough = mix(fRough, 0.45, far); fMetal = mix(fMetal, 0.15, far); fEmis *= mix(1.0, 0.6, far);
           } }` : ''))
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = fRough;')
@@ -162,7 +218,7 @@ export function buildingGeometry(list) {
   for (const b of list.concat(pent)) {
     const p = b.p, n = p.length / 2, cx = b.cx, cz = b.cz;
     seed = (Math.abs(Math.sin(cx * 12.9898 + cz * 78.233)) * 43758.5453 % 1) * 255 | 0;
-    sty = b.style ?? (b.style = styleOf(b));
+    sty = facadeCode(b);
     height = Math.round(b.h * 10);
     // 頂点の平均位置が外側にある凹形状でも、周回方向に従えばすべての壁が外向きになる。
     let winding = 0;
