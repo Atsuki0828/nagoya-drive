@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { cfg, clamp, lerp, smooth, glowTexture, R } from './util.js';
 import { M, loadMap, linkPos, laneOff, signalState, surfaceAt } from './map.js';
+import { cityEnvironment } from './reflections.js';
 import { shared, makeWorldMaterials, ChunkManager, buildGlobal } from './world.js';
 import { facadeMaterial, buildTall, buildFixtures } from './build.js';
 import { L2Manager } from './l2.js';
@@ -55,7 +56,7 @@ const skyMat = new THREE.ShaderMaterial({
     }`,
 });
 const sky = new THREE.Mesh(new THREE.SphereGeometry(5000, 32, 16), skyMat); sky.renderOrder = -1; scene.add(sky);
-const envScene = new THREE.Scene(); envScene.add(new THREE.Mesh(new THREE.SphereGeometry(100, 32, 16), skyMat));
+const envScene = new THREE.Scene(); envScene.add(cityEnvironment(skyMat));
 const envGround = new THREE.Mesh(new THREE.CircleGeometry(90, 24), new THREE.MeshBasicMaterial({ color: 0x333333 })); envGround.rotation.x = -Math.PI / 2; envGround.position.y = -2; envScene.add(envGround);
 const pmrem = new THREE.PMREMGenerator(renderer); let envRT = null, lastEnvKey = '';
 const sun = new THREE.DirectionalLight(0xffffff, 3); sun.castShadow = true; sun.shadow.bias = -0.0005;
@@ -248,7 +249,9 @@ function applyEnvironment(force = false) {
   headL.intensity = (night > 0.15 || S.weather === 'rain') && !player?.lightsBroken.head ? 70 * Math.max(night, 0.4) : 0;
   sun.castShadow = S.quality !== 'low' && sunUp && cloud < 0.9;
   const wet = S.weather === 'rain' ? 1 : 0;
+  shared.uWet.value = wet;
   if (wm) {
+    wm.road.bumpScale = lerp(0.42, 0.12, wet);
     for (const m of [wm.road, wm.parking]) { m.roughness = lerp(0.9, 0.3, wet); m.color.setScalar(lerp(m === wm.road ? 1 : 0.66, 0.6, wet)); m.envMapIntensity = lerp(1, 1.8, wet); }
     for (const m of [wm.walk, wm.lot]) m.roughness = lerp(0.85, 0.45, wet);
     for (const m of [wm.white, wm.yellow]) m.roughness = lerp(0.7, 0.35, wet);
@@ -257,7 +260,7 @@ function applyEnvironment(force = false) {
   if (landmarks) landmarks.setNight(shared.uNight.value);
   if (world) for (const n of world.nightMats) { const k = shared.uNight.value; if (n.prop) n.m[n.prop] = lerp(n.day, n.night, k); else n.m.color.copy(n.day).lerp(n.night, k); }
   if (mats) { mats.plate.emissiveIntensity = shared.uNight.value * 0.35; mats.deco.lantern.emissiveIntensity = 0.3 + shared.uNight.value * 1.3; }
-  const key = `${Math.round(se * 60)}_${S.weather}`;
+  const key = `${Math.round(se * 60)}_${Math.round(sunDir.x * 35)}_${S.weather}`;
   if (force || key !== lastEnvKey) { lastEnvKey = key; envGround.material.color.copy(hor).multiplyScalar(0.25); const rt = pmrem.fromScene(envScene, 0, 0.5, 400); if (envRT) envRT.dispose(); envRT = rt; scene.environment = rt.texture; }
   $('clock').textContent = `${String(Math.floor(h) % 24).padStart(2, '0')}:${String(Math.floor((h % 1) * 60)).padStart(2, '0')}`;
   $('wx').textContent = { clear: night > 0.6 ? '晴れ（夜）' : '晴れ', cloudy: 'くもり', rain: '雨' }[S.weather];

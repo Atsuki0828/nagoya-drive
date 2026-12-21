@@ -2,9 +2,10 @@
 import * as THREE from 'three';
 import { M, linkPos, laneOff } from './map.js';
 import { asphaltTextures, paverTexture, lotTexture, roadTextTexture, tex, R, rand } from './util.js';
+import { asphaltMaterial } from './reflections.js';
 import { buildingGeometry, treeInst, lightInst } from './build.js';
 
-export const shared = { uNight: { value: 0 } };
+export const shared = { uWet: { value: 0 }, uNight: { value: 0 } };
 const off = (f) => ({ polygonOffset: true, polygonOffsetFactor: f, polygonOffsetUnits: f });
 
 export function makeWorldMaterials() {
@@ -13,7 +14,7 @@ export function makeWorldMaterials() {
   const grassC = document.createElement('canvas'); grassC.width = grassC.height = 128;
   { const g = grassC.getContext('2d'); g.fillStyle = '#4c6b32'; g.fillRect(0, 0, 128, 128); for (let i = 0; i < 2500; i++) { const v = R(-25, 25); g.fillStyle = `rgb(${76 + v},${107 + v},${50 + v * 0.6})`; g.fillRect(rand() * 128, rand() * 128, 2, 2); } }
   return {
-    road: new THREE.MeshStandardMaterial({ map: asp.map, bumpMap: asp.bump, bumpScale: 0.5, roughness: 0.9 }),
+    road: asphaltMaterial(asp, shared.uWet),
     lot: new THREE.MeshStandardMaterial({ map: lot, roughness: 0.92, color: 0xd0cdc6 }),
     walk: new THREE.MeshStandardMaterial({ map: pav, roughness: 0.85, color: 0xd8d2c8, ...off(-1) }),
     curb: new THREE.MeshStandardMaterial({ color: 0xbab7b0, roughness: 0.8, side: THREE.DoubleSide }),

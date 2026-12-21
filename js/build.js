@@ -65,6 +65,14 @@ export function facadeMaterial(roofMap = null) {
             vec3 storefront = textureGrad(fStore, signUV, gx * scale, gy * scale).rgb;
             float signBand = step(0.775, local.y);
             float windowMask = step(0.05, local.x) * step(local.x, 0.95) * step(0.08, local.y) * step(local.y, 0.72);
+            // 店先の庇、腰壁、サッシ。視線に応じて奥の縦枠がガラス越しに動く。
+            vec3 viewDir = normalize(cameraPosition - vWP);
+            float offset = dot(viewDir.xz, wd) * 0.095;
+            float frame = abs(fract((local.x + offset) * 5.0) - 0.5);
+            float jamb = smoothstep(0.465, 0.492, frame);
+            float fade = 1.0 - smoothstep(28.0, 78.0, length(cameraPosition - vWP));
+            storefront *= 1.0 - fade * windowMask * (0.32 * jamb + 0.48 * smoothstep(0.57, 0.75, local.y));
+            storefront *= mix(0.52, 1.0, smoothstep(0.0, 0.09, local.y));
             fRough = mix(0.74, 0.18, windowMask);
             fMetal = windowMask * 0.32;
             diffuseColor.rgb = storefront;
@@ -92,10 +100,16 @@ export function facadeMaterial(roofMap = null) {
             float glassMask = 1.0 - smoothstep(0.14, 0.35, p.g);
             diffuseColor.rgb *= 1.0 - detail * (joint * wall * 0.26 + lintel * glassMask * 0.32);
             diffuseColor.rgb += glassMask * vec3(0.025, 0.046, 0.072) * row * (1.0 - uNight);
-            fRough = max(0.17, p.g); fMetal = min(p.b, 0.38);
+            vec2 eye = normalize(cameraPosition.xz - vWP.xz + vec2(0.0001));
+            float side = abs(dot(wd, eye));
+            float blind = fract(uv.y * 4.0 + 0.01 * side);
+            float shade = smoothstep(0.47 + hs * 0.42, 0.52 + hs * 0.42, blind);
+            diffuseColor.rgb += vec3(0.052, 0.062, 0.072) * shade * detail * glassMask;
+            diffuseColor.rgb += vec3(0.025, 0.04, 0.06) * side * side * glassMask;
+            fRough = max(0.14, p.g); fMetal = min(p.b, 0.38);
             float lit = step(0.5, p.r) * step(hs, 0.5);
             vec3 lc = mix(vec3(0.72, 0.84, 1.0), vec3(1.0, 0.76, 0.48), step(0.85, p.r));
-            fEmis = lc * lit * uNight * (0.1 + 0.32 * fract(hs * 7.3));
+            fEmis = lc * lit * uNight * (0.16 + 0.54 * fract(hs * 7.3)) * (1.0 - 0.62 * shade);
             if (shopH > 0.0) diffuseColor.rgb *= mix(0.75, 1.0, smoothstep(0.0, 2.0, y - shopH));
             diffuseColor.rgb *= mix(0.82, 1.0, smoothstep(0.0, 3.0, y));
             float streak = fract(sin(floor(h * 1.7) * 91.3 + vSeed * 17.0) * 4375.5);
