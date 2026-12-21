@@ -331,9 +331,26 @@ export function buildFixtures(scene) {
     backs.push([mat4(x + Math.sin(ry) * -0.02, 0.15 + y, z + Math.cos(ry) * -0.02, size, size, 1, ry + Math.PI)]);
   }
   const plane = new THREE.PlaneGeometry(1, 1), disc = new THREE.CircleGeometry(0.5, 20);
-  for (const [k, list] of signs) if (list.length) scene.add(inst(plane, signMats.get(k), list, false));
-  if (backs.length) scene.add(inst(disc, new THREE.MeshStandardMaterial({ color: 0x777b80, roughness: 0.6, metalness: 0.5 }), backs, false));
-  for (const [k, geo, mat] of [['poles', poleGeo, metalMat], ['cpoles', poleGeo, concrete], ['boxes', boxGeo, metalMat], ['housing', boxGeo, new THREE.MeshStandardMaterial({ color: 0x3b3e42, roughness: 0.5, metalness: 0.5 })], ['pier', boxGeo, concrete]]) if (L[k].length) scene.add(inst(geo, mat, L[k]));
+  // 市内全域の標識を一括描画すると、視界の外の数万本の柱まで毎回処理される。
+  // 材質別に1km区画でまとめ、通常の視錐台カリングを効かせる。
+  function sectors(geo, material, items, shadow = true) {
+    const groups = new Map();
+    for (const item of items) {
+      const m = item[0].elements;
+      const key = Math.floor(m[12] / 1000) * 100 + Math.floor(m[14] / 1000);
+      if (!groups.has(key)) groups.set(key, []);
+      groups.get(key).push(item);
+    }
+    for (const list of groups.values()) scene.add(inst(geo, material, list, shadow));
+  }
+  for (const [k, list] of signs) sectors(plane, signMats.get(k), list, false);
+  sectors(disc, new THREE.MeshStandardMaterial({ color: 0x777b80, roughness: 0.6, metalness: 0.5 }), backs, false);
+  sectors(poleGeo, metalMat, L.poles);
+  sectors(poleGeo, concrete, L.cpoles);
+  sectors(boxGeo, metalMat, L.boxes);
+  sectors(boxGeo, new THREE.MeshStandardMaterial({ color: 0x3b3e42, roughness: 0.5, metalness: 0.5 }), L.housing);
+  sectors(boxGeo, concrete, L.pier);
+  // 点灯色を更新するランプはインデックスを維持する。
   const lampMesh = lamps.length ? inst(lampGeo, lampMat, lamps, false) : null, arrowMesh = arrows.length ? inst(lampGeo, arrowMat, arrows, false) : null;
   if (lampMesh) scene.add(lampMesh); if (arrowMesh) scene.add(arrowMesh);
   // 高架の照明
