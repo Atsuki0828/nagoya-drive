@@ -109,3 +109,32 @@ test('全モデルでタイヤ接地、寸法、発光部品と有限な座標�
     }
   }
 });
+
+test('信号待ちでブレーキを保持しても後退せず、踏み直すと後退灯が点く', () => {
+  const c = vehicle('sedan', 12);
+  run(c, 5, { down: true });
+  assert.equal(c.gear, 1);
+  assert.equal(c.speed, 0);
+  c.lights(1, 0);
+  assert.equal(c.reverseMat.emissiveIntensity, 0);
+  run(c, 0.1, {});
+  run(c, 1, { down: 0.75 });
+  assert.ok(c.gear < 0 && c.u < 0);
+  c.lights(0, 0);
+  assert.ok(c.reverseMat.emissiveIntensity > 0);
+  c.lightsBroken.tail = true;
+  c.lights(0, 0);
+  assert.equal(c.reverseMat.emissiveIntensity, 0);
+});
+
+test('ペダルの踏み加減で加速と制動が変わり、急坂では弱い制動だけで停止できない', () => {
+  const a = vehicle(), b = vehicle();
+  run(a, 1, { up: 0.35 }); run(b, 1, { up: 0.9 });
+  assert.ok(a.u > 0 && a.u < b.u);
+  a.vz = b.vz = 10;
+  run(a, 0.7, { down: 0.35 }); run(b, 0.7, { down: 0.9 });
+  assert.ok(a.u > b.u && b.u > 0);
+  a.place(0, 0, 0); a.slope = 0.12;
+  run(a, 1, { down: 0.05 });
+  assert.ok(a.u < -0.1);
+});

@@ -216,7 +216,7 @@ export class PlayerCar {
     this.Iz = this.perf.mass * (sp.L * sp.L + sp.W * sp.W) / 12;
   }
   place(x, z, yaw, y = 0) {
-    Object.assign(this, { x, z, y, yaw, vx: 0, vz: 0, r: 0, vy: 0, gear: 1, rpm: this.perf.idle, throttle: 0, brakeInput: 0, brake: false, steer: 0, blink: null, ax: 0, ay: 0, slope: 0, rollV: 0, pitchV: 0, rollRate: 0, pitchRate: 0, onRoad: true, revHold: 0, shiftT: 0, spin: false, airborne: false, tcsOn: false, absOn: false, slipAngle: 0 });
+    Object.assign(this, { x, z, y, yaw, vx: 0, vz: 0, r: 0, vy: 0, gear: 1, rpm: this.perf.idle, throttle: 0, brakeInput: 0, brake: false, steer: 0, blink: null, ax: 0, ay: 0, slope: 0, rollV: 0, pitchV: 0, rollRate: 0, pitchRate: 0, onRoad: true, revHold: 0, blockReverse: false, shiftT: 0, spin: false, airborne: false, tcsOn: false, absOn: false, slipAngle: 0 });
     this.group.position.set(x, y, z);
     this.group.rotation.set(0, yaw, 0);
     this.body.rotation.set(0, 0, 0);

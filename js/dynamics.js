@@ -10,12 +10,15 @@ function gearbox(car, input, dt, speed) {
   const shift = (gear, time) => { car.gear = gear; car.shiftT = time; };
   car.shiftT = Math.max(0, car.shiftT - dt);
   let throttle = gas, brake = stop;
+  // 前進から停車したときは、ブレーキを踏み直すまでDで停止を維持する。
+  if (!stop || p.trans !== 'AT' || car.gear < 0) car.blockReverse = false;
+  else if (speed > 0.32) car.blockReverse = true;
   if (p.trans === 'AT') {
     if (!car.gear) car.gear = 1;
     const reverse = car.gear < 0;
     if (reverse) { throttle = stop; brake = gas; }
     // 走行中の制動と、静止してからの逆方向への発進を分離する。
-    car.revHold = brake > 0.5 && !throttle && !input.space && speed < 0.08
+    car.revHold = !car.blockReverse && brake > 0.5 && !throttle && !input.space && speed < 0.08
       ? car.revHold + dt : 0;
     if (car.revHold > (reverse ? 0.32 : 0.48)) {
       shift(reverse ? 1 : -1, 0.14);
@@ -67,7 +70,9 @@ export function driveStep(car, dt, input, wet) {
   const sn = Math.sin(car.yaw), cs = Math.cos(car.yaw);
   const u = car.vx * sn + car.vz * cs, v = car.vx * cs - car.vz * sn;
   const speed = Math.abs(u);
-  const steer = input.steer ?? (Number(!!input.left) - Number(!!input.right));
+  const raw = input.steer ?? (Number(!!input.left) - Number(!!input.right));
+  // 指先の小さな動きで直進を保ち、切り切ったときは最大舵角を使う。
+  const steer = raw * (0.58 + 0.42 * raw * raw);
   const lock = p.steer * Math.PI / 180;
   // 随速操舵。高速時はキーの短押しで車線を微調整できるようにする。
   const limit = lock / (1 + speed * speed * lock / (L * 13));
@@ -134,7 +139,10 @@ export function driveStep(car, dt, input, wet) {
   if (!car.airborne) {
     const blend = clamp((Math.hypot(u, v) - 1.4) / 3.2, 0, 1);
     const k = blend * blend * (3 - 2 * blend);
-    if ((hand || braking > 1) && (u * nextU < 0 || Math.abs(nextU) < 0.012) && speed < 0.3) nextU = 0;
+    const rearHold = hand ? (1 - frontLoad) * load * mu * 0.83 : 0;
+    const holding = resistance + (hand ? frontLoad * braking : braking) + rearHold;
+    if ((hand || braking > 1) && Math.abs(m * gravity + drive) <= holding &&
+        speed < 0.3 && (u * nextU < 0 || Math.abs(nextU) < 0.012)) nextU = 0;
     const kin = nextU * (curvature + (car.wheels[0].toe + car.wheels[1].toe) / (2 * L));
     nextR = kin + k * (nextR - kin);
     nextV = kin * b + k * (nextV - kin * b);
