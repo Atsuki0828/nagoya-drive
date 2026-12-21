@@ -1,0 +1,324 @@
+// 建物（用途別の外観）・街路樹・街灯・信号機・標識・橋脚
+import * as THREE from 'three';
+import { M, signalState } from './map.js';
+import { facadeTextures, facadeExtra, facadeAtlas, speedSignTexture, stopSignTexture, arrowTexture, R, rand, pick } from './util.js';
+import { shared } from './world.js';
+import { mergeGeos } from './carmodel.js';
+
+// 用途 → 外観  0:オフィス 1:マンション 2:住宅 3:公共施設 4:倉庫・工場、+8 で1階が店舗
+// USE: 0不明 1業務 2商業 3宿泊 4商業系複合 5住宅 6共同住宅 7店舗併用住宅 8店舗併用共同住宅 9作業所併用住宅 10官公庁 11文教厚生 12運輸倉庫 13工場 14農林 15供給処理 16防衛 17その他
+export function styleOf(b) {
+  const u = b.u, h = b.h, s = Math.abs(Math.sin(b.cx * 12.9898 + b.cz * 78.233) * 43758.5453) % 1;
+  switch (u) {
+    case 1: return h > 12 || s < 0.7 ? 0 + 8 * (h > 18 && s < 0.5 ? 1 : 0) : 3;
+    case 2: case 4: return 0 + 8;
+    case 3: return 1 + 8 * (s < 0.5 ? 1 : 0);
+    case 5: case 9: return 2;
+    case 6: return 1;
+    case 7: return 2 + 8;
+    case 8: return 1 + 8;
+    case 10: case 11: return 3;
+    case 12: case 13: case 14: case 15: return 4;
+    default: return h > 25 ? 0 : h > 11 ? (s < 0.5 ? 1 : 3) : 2;
+  }
+}
+
+let FT = null;
+export function facadeMaterial(roofMap = null) {
+  const T = FT || (FT = { A: facadeAtlas('A'), B: facadeAtlas('B'), C: facadeAtlas('C'), D: facadeAtlas('D'), E: facadeAtlas('E') });
+  const m = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.8, metalness: 0, flatShading: true });
+  m.onBeforeCompile = (sh) => {
+    Object.assign(sh.uniforms, { fA: { value: T.A.map }, pA: { value: T.A.prop }, fB: { value: T.B.map }, pB: { value: T.B.prop }, fC: { value: T.C.map }, pC: { value: T.C.prop }, fD: { value: T.D.map }, pD: { value: T.D.prop }, fE: { value: T.E.map }, pE: { value: T.E.prop }, uNight: shared.uNight, uRoof: { value: roofMap } });
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nattribute vec2 aInfo; attribute vec2 aDir; varying vec3 vWP; varying float vSeed; varying float vStyle; varying vec2 vDir; varying float vBase;' + (roofMap ? '\nattribute vec2 aUv; varying vec2 vUv2;' : ''))
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\n vWP = (modelMatrix * vec4(transformed, 1.0)).xyz; vSeed = aInfo.x / 255.0; vStyle = aInfo.y; vDir = aDir;' + (roofMap ? ' vUv2 = aUv;' : ''));
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', `#include <common>
+        uniform sampler2D fA, pA, fB, pB, fC, pC, fD, pD, fE, pE; uniform float uNight; varying vec3 vWP; varying float vSeed; varying float vStyle; varying vec2 vDir;` + (roofMap ? '\nuniform sampler2D uRoof; varying vec2 vUv2;' : ''))
+      .replace('#include <map_fragment>', `
+        vec3 fEmis = vec3(0.0); float fRough = 0.9; float fMetal = 0.0;
+        float sv = floor(vStyle + 0.5); float shop = step(7.5, sv); float st = sv - shop * 8.0;
+        if (dot(vDir, vDir) < 0.25) {
+          vec3 rc = st > 1.5 && st < 2.5 ? (vSeed < 0.3 ? vec3(0.22, 0.24, 0.27) : vSeed < 0.55 ? vec3(0.32, 0.22, 0.17) : vSeed < 0.75 ? vec3(0.2, 0.26, 0.36) : vec3(0.42, 0.42, 0.42)) : vec3(0.4, 0.4, 0.41) * (0.85 + 0.3 * vSeed);
+          vec2 g = abs(fract(vWP.xz / 3.0) - 0.5);
+          float seam = 1.0 - 0.12 * step(0.47, max(g.x, g.y));
+          float n = fract(sin(dot(floor(vWP.xz / 3.0), vec2(12.9898, 78.233))) * 43758.5453);
+          diffuseColor.rgb = rc * (st > 1.5 && st < 2.5 ? 1.0 : seam * (0.92 + 0.12 * n)); fRough = st > 1.5 && st < 2.5 ? 0.6 : 0.95;
+        } else {
+          vec2 wd = normalize(vDir);
+          float h = dot(vWP.xz, wd);
+          float y = vWP.y - 0.15;
+          vec2 tile = st < 0.5 ? vec2(12.0, 14.0) : st < 1.5 ? vec2(13.0, 11.6) : st < 2.5 ? vec2(10.0, 11.0) : st < 3.5 ? vec2(14.0, 15.0) : vec2(16.0, 18.0);
+          float shopH = shop > 0.5 ? (st > 1.5 && st < 2.5 ? 3.2 : 4.2) : 0.0;
+          if (y < shopH) {
+            float band = step(shopH - 0.95, y);
+            vec3 sc = mix(vec3(0.82, 0.82, 0.8), 0.5 + 0.5 * cos(6.2831 * (vSeed * 3.7 + vec3(0.0, 0.33, 0.67))), 0.5) * 0.9;
+            float bay = fract(h / 4.5 + vSeed * 3.0);
+            float frame = max(step(bay, 0.035), step(shopH - 1.05, y) * (1.0 - band));
+            float open = step(0.22, fract(vSeed * 7.31));
+            vec3 glass = vec3(0.045, 0.055, 0.06) + vec3(0.07, 0.06, 0.05) * open;
+            diffuseColor.rgb = mix(mix(glass, vec3(0.22), frame), sc * 0.85, band);
+            float solid = max(band, frame);
+            fRough = mix(0.06, 0.55, solid); fMetal = mix(0.6, 0.0, solid);
+            float bayLit = step(0.35, fract(sin(floor(h / 4.5) * 12.7 + vSeed * 91.0) * 437.5));
+            fEmis = (band > 0.5 ? sc * 0.75 : vec3(1.0, 0.82, 0.6) * 0.26 * open * bayLit * (1.0 - frame)) * uNight;
+          } else {
+            vec2 uv = vec2(h / tile.x + floor(vSeed * 4.0) * 0.25, (y - shopH) / tile.y);
+            float vi = floor(fract(vSeed * 7.13 + 0.37) * 4.0);
+            vec2 uvT = uv * 0.5, uvA = fract(uv) * 0.496 + 0.002 + vec2(mod(vi, 2.0), floor(vi / 2.0)) * 0.5;
+            vec2 gx = dFdx(uvT), gy = dFdy(uvT);
+            vec4 t, p;
+            if (st < 0.5) { t = textureGrad(fA, uvA, gx, gy); p = textureGrad(pA, uvA, gx, gy); }
+            else if (st < 1.5) { t = textureGrad(fB, uvA, gx, gy); p = textureGrad(pB, uvA, gx, gy); }
+            else if (st < 2.5) { t = textureGrad(fC, uvA, gx, gy); p = textureGrad(pC, uvA, gx, gy); }
+            else if (st < 3.5) { t = textureGrad(fD, uvA, gx, gy); p = textureGrad(pD, uvA, gx, gy); }
+            else { t = textureGrad(fE, uvA, gx, gy); p = textureGrad(pE, uvA, gx, gy); }
+            vec2 cell = floor(uv * 4.0);
+            float hs = fract(sin(dot(cell + vec2(floor(vSeed * 997.0 + 0.5), 0.0), vec2(12.9898, 78.233))) * 43758.5453);
+            float wall = step(0.6, p.g) * (1.0 - step(0.3, p.b));
+            vec3 pal = vSeed < 0.2 ? vec3(0.96, 0.94, 0.9) : vSeed < 0.38 ? vec3(0.84, 0.76, 0.64) : vSeed < 0.52 ? vec3(0.74, 0.75, 0.77) : vSeed < 0.64 ? vec3(0.6, 0.42, 0.34) : vSeed < 0.82 ? vec3(0.9, 0.88, 0.82) : vec3(0.52, 0.54, 0.58);
+            float tintAmt = (st < 0.5 ? 0.35 : st > 3.5 ? 0.45 : 1.0) * (vi < 0.5 ? 1.0 : 0.55);
+            diffuseColor.rgb = t.rgb * mix(vec3(1.0), pal, wall * tintAmt);
+            fRough = p.g; fMetal = p.b;
+            float lit = step(0.5, p.r) * step(hs, 0.5);
+            vec3 lc = mix(vec3(0.72, 0.84, 1.0), vec3(1.0, 0.76, 0.48), step(0.85, p.r));
+            fEmis = lc * lit * uNight * (0.1 + 0.32 * fract(hs * 7.3));
+            if (shopH > 0.0) diffuseColor.rgb *= mix(0.75, 1.0, smoothstep(0.0, 2.0, y - shopH));
+            diffuseColor.rgb *= mix(0.82, 1.0, smoothstep(0.0, 3.0, y));
+            float streak = fract(sin(floor(h * 1.7) * 91.3 + vSeed * 17.0) * 4375.5);
+            diffuseColor.rgb *= 1.0 - 0.07 * step(0.82, streak) * smoothstep(0.0, 1.0, fract(y / 23.0 + streak));
+          }
+        }` + (roofMap ? `
+        { vec3 ph = texture2D(uRoof, vUv2).rgb; float isWall = step(0.25, dot(vDir, vDir));
+          if (isWall < 0.5) { diffuseColor.rgb = ph * 1.05; fRough = 0.85; fMetal = 0.0; }
+          else {
+            // 遠くは実写、近くは実写の色に合わせた細かい窓（実写は近くで見るとぼやけるため）
+            vec3 avg = texture(uRoof, vUv2, 2.5).rgb;
+            float far = smoothstep(70.0, 190.0, length(vWP - cameraPosition));
+            vec3 tinted = clamp(diffuseColor.rgb * (avg / 0.5), 0.0, 1.0);
+            diffuseColor.rgb = mix(tinted, ph, far);
+            fRough = mix(fRough, 0.45, far); fMetal = mix(fMetal, 0.15, far); fEmis *= mix(1.0, 0.6, far);
+          } }` : ''))
+      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = fRough;')
+      .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = fMetal;')
+      .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance += fEmis;');
+  };
+  m.customProgramCacheKey = () => (roofMap ? 'facR' : 'fac');
+  return m;
+}
+
+// 建物群 → 1つのジオメトリ（頂点属性で外観を指定）
+export function buildingGeometry(list) {
+  const P = [], A = [], D = [];
+  let DX = 0, DZ = 0, seed = 0, sty = 0;
+  const push = (v) => { P.push(v[0], v[1], v[2]); A.push(seed, sty); D.push(Math.round(DX * 127), Math.round(DZ * 127)); };
+  const tri = (a, b, c, ctr) => {
+    const ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2], vx = c[0] - a[0], vy = c[1] - a[1], vz = c[2] - a[2];
+    const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
+    const mx = (a[0] + b[0] + c[0]) / 3 - ctr[0], my = (a[1] + b[1] + c[1]) / 3 - ctr[1], mz = (a[2] + b[2] + c[2]) / 3 - ctr[2];
+    if (nx * mx + ny * my + nz * mz < 0) { push(a); push(c); push(b); } else { push(a); push(b); push(c); }
+  };
+  const up = (a, b, c) => { const ux = b[0] - a[0], uz = b[2] - a[2], vx = c[0] - a[0], vz = c[2] - a[2]; if (uz * vx - ux * vz > 0) { push(a); push(b); push(c); } else { push(a); push(c); push(b); } };
+  const pent = [];
+  for (const b of list) {
+    if (b.h >= 20 && b.p.length >= 8) {
+      let A = 0; for (let k = 0, n = b.p.length / 2; k < n; k++) { const j = (k + 1) % n; A += b.p[k * 2] * b.p[j * 2 + 1] - b.p[j * 2] * b.p[k * 2 + 1]; }
+      A = Math.abs(A / 2);
+      if (A > 150) {
+        const f = A > 1500 ? 0.3 : 0.4, q = new Float32Array(b.p.length);
+        for (let k = 0; k < b.p.length; k += 2) { q[k] = b.cx + (b.p[k] - b.cx) * f; q[k + 1] = b.cz + (b.p[k + 1] - b.cz) * f; }
+        pent.push({ p: q, h: b.h + 3.6, y0: b.h + 0.15, cx: b.cx, cz: b.cz, style: (styleOf(b) & 7) === 2 ? 2 : 3, pent: true });
+      }
+    }
+  }
+  for (const b of list.concat(pent)) {
+    const p = b.p, n = p.length / 2, cx = b.cx, cz = b.cz;
+    seed = (Math.abs(Math.sin(cx * 12.9898 + cz * 78.233)) * 43758.5453 % 1) * 255 | 0;
+    sty = b.style ?? (b.style = styleOf(b));
+    const y0 = b.y0 ?? 0.1, y1 = b.h + 0.15;
+    for (let k = 0; k < n; k++) {
+      const j = (k + 1) % n, ax = p[k * 2], az = p[k * 2 + 1], bx = p[j * 2], bz = p[j * 2 + 1];
+      const l = Math.hypot(bx - ax, bz - az) || 1; DX = (bx - ax) / l; DZ = (bz - az) / l;
+      const mx = (ax + bx) / 2 - cx, mz = (az + bz) / 2 - cz, nx = bz - az, nz = -(bx - ax);
+      const A2 = [ax, y0, az], B2 = [bx, y0, bz], C2 = [bx, y1, bz], D2 = [ax, y1, az];
+      if (nx * mx + nz * mz >= 0) { push(A2); push(D2); push(C2); push(A2); push(C2); push(B2); } else { push(A2); push(C2); push(D2); push(A2); push(B2); push(C2); }
+    }
+    DX = 0; DZ = 0;
+    const st = sty & 7;
+    if (st === 2 && n === 4 && b.h < 12) {
+      const e0 = Math.hypot(p[2] - p[0], p[3] - p[1]), e1 = Math.hypot(p[4] - p[2], p[5] - p[3]);
+      const la = e0 >= e1 ? [p[2] - p[0], p[3] - p[1]] : [p[4] - p[2], p[5] - p[3]];
+      const ll = Math.max(e0, e1), sl = Math.min(e0, e1), dl = Math.hypot(la[0], la[1]) || 1, ux = la[0] / dl, uz = la[1] / dl;
+      const rh = Math.min(2.4, sl * 0.3), half = Math.max(0, ll / 2 - sl / 2);
+      const r1 = [cx + ux * half, y1 + rh, cz + uz * half], r2 = [cx - ux * half, y1 + rh, cz - uz * half], ctr = [cx, y1, cz];
+      for (let k = 0; k < 4; k++) {
+        const j = (k + 1) % 4, A2 = [p[k * 2], y1, p[k * 2 + 1]], B2 = [p[j * 2], y1, p[j * 2 + 1]];
+        const ex = B2[0] - A2[0], ez = B2[2] - A2[2];
+        if (Math.abs((ex * ux + ez * uz) / (Math.hypot(ex, ez) || 1)) > 0.7) {
+          const nA = Math.hypot(A2[0] - r1[0], A2[2] - r1[2]) < Math.hypot(A2[0] - r2[0], A2[2] - r2[2]) ? r1 : r2, nB = nA === r1 ? r2 : r1;
+          tri(A2, B2, nB, ctr); tri(A2, nB, nA, ctr);
+        } else { const mid = [(A2[0] + B2[0]) / 2, (A2[2] + B2[2]) / 2]; tri(A2, B2, Math.hypot(mid[0] - r1[0], mid[1] - r1[2]) < Math.hypot(mid[0] - r2[0], mid[1] - r2[2]) ? r1 : r2, ctr); }
+      }
+    } else {
+      try {
+        const pts = []; for (let k = 0; k < n; k++) pts.push(new THREE.Vector2(p[k * 2], p[k * 2 + 1]));
+        for (const [i, j, k] of THREE.ShapeUtils.triangulateShape(pts, [])) up([pts[i].x, y1, pts[i].y], [pts[j].x, y1, pts[j].y], [pts[k].x, y1, pts[k].y]);
+      } catch (e) { }
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3));
+  g.setAttribute('aInfo', new THREE.BufferAttribute(new Uint8Array(A), 2));
+  g.setAttribute('aDir', new THREE.BufferAttribute(new Int8Array(D), 2, true));
+  g.computeBoundingSphere();
+  return g;
+}
+// 高層（16m以上）は常時表示。1kmごとにまとめ、LOD2 を読み込んだセルの分は除いて作り直す
+export function buildTall(scene, fac) {
+  const cells = new Map(), meshes = new Map(), hidden = new Set();
+  const key1 = (b) => Math.floor(b.cx / 1000) + ',' + Math.floor(b.cz / 1000);
+  for (const b of M.bldTall) { if (b.hide) continue; const k = key1(b); (cells.get(k) || cells.set(k, []).get(k)).push(b); }
+  const build = (k) => {
+    const old = meshes.get(k); if (old) { scene.remove(old); old.geometry.dispose(); meshes.delete(k); }
+    const list = (cells.get(k) || []).filter((b) => !(b.l2 && hidden.has(b.l2)));
+    if (!list.length) return;
+    const me = new THREE.Mesh(buildingGeometry(list), fac); me.castShadow = me.receiveShadow = true; scene.add(me); meshes.set(k, me);
+  };
+  for (const k of cells.keys()) build(k);
+  const affected = (cellKey) => { const s = new Set(); for (const i of (M.l2 && M.l2.cov[cellKey]) || []) { const b = M.blds[i]; if (b.h >= 16 && !b.hide) s.add(key1(b)); } return s; };
+  return {
+    hide(cellKey) { hidden.add(cellKey); for (const k of affected(cellKey)) build(k); },
+    show(cellKey) { hidden.delete(cellKey); for (const k of affected(cellKey)) build(k); },
+  };
+}
+
+// ---------- 樹木・街灯（チャンク別インスタンス） ----------
+const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _e = new THREE.Euler(), _v = new THREE.Vector3(), _s = new THREE.Vector3();
+let crownGeo, trunkGeo, crownMat, trunkMat, poleGeo, boxGeo, metalMat, lampHeadMat;
+function initShared() {
+  if (crownGeo) return;
+  const parts = [];
+  for (const [ox, oy, oz, r] of [[0, 0, 0, 1], [0.5, -0.25, 0.25, 0.72], [-0.45, -0.18, -0.3, 0.68]]) {
+    const g = new THREE.IcosahedronGeometry(r, r === 1 ? 1 : 0), p = g.attributes.position, nm = g.attributes.normal;
+    for (let i = 0; i < p.count; i++) { const x = p.getX(i), y = p.getY(i), z = p.getZ(i), l = Math.hypot(x, y, z); const f = 1 + 0.13 * Math.sin(x * 7.1 + y * 3.3) * Math.cos(z * 6.7 - y * 2.1); p.setXYZ(i, x * f + ox, y * f * 0.92 + oy, z * f + oz); nm.setXYZ(i, x / l, y / l, z / l); }
+    parts.push(g);
+  }
+  crownGeo = mergeGeos(parts); crownGeo.userData.shared = true;
+  trunkGeo = new THREE.CylinderGeometry(1, 1, 1, 6); trunkGeo.translate(0, 0.5, 0); trunkGeo.userData.shared = true;
+  poleGeo = new THREE.CylinderGeometry(1, 1, 1, 8); poleGeo.translate(0, 0.5, 0); poleGeo.userData.shared = true;
+  boxGeo = new THREE.BoxGeometry(1, 1, 1); boxGeo.translate(0, 0.5, 0); boxGeo.userData.shared = true;
+  crownMat = new THREE.MeshStandardMaterial({ roughness: 0.92 }); trunkMat = new THREE.MeshStandardMaterial({ color: 0x4a3b2c, roughness: 0.95 });
+  metalMat = new THREE.MeshStandardMaterial({ color: 0x8e9296, roughness: 0.45, metalness: 0.7 });
+  lampHeadMat = new THREE.MeshBasicMaterial({ color: 0x6a6c70 });
+}
+export function lampHeadMaterial() { initShared(); return lampHeadMat; }
+const inst = (geo, mat, list, shadow = true) => {
+  const im = new THREE.InstancedMesh(geo, mat, list.length); const c = new THREE.Color();
+  list.forEach(([m, col], i) => { im.setMatrixAt(i, m); if (col != null) im.setColorAt(i, c.set(col)); });
+  im.castShadow = shadow; im.receiveShadow = true; im.computeBoundingSphere(); return im;
+};
+const mat4 = (x, y, z, sx, sy, sz, ry = 0) => { _e.set(0, ry, 0); _q.setFromEuler(_e); return _m.compose(_v.set(x, y, z), _q, _s.set(sx, sy, sz)).clone(); };
+export function treeInst(list) {
+  initShared();
+  const tr = [], cr = [];
+  for (const [x, z] of list) {
+    const s = 0.85 + (Math.abs(Math.sin(x * 3.7 + z * 1.3)) % 1) * 0.4;
+    tr.push([mat4(x, 0.15, z, 0.15, 3.2 * s, 0.15)]);
+    cr.push([mat4(x, 0.15 + 3.4 * s + 1.6, z, 2.2 * s, 2.5 * s, 2.2 * s, x * 7.1), [0x4f6b2c, 0x5a7631, 0x46622a, 0x667d30, 0x8a8a2c, 0x3f5a26][Math.abs(Math.round(x * 13 + z * 7)) % 6]]);
+  }
+  return [inst(trunkGeo, trunkMat, tr), inst(crownGeo, crownMat, cr)];
+}
+export function lightInst(list) {
+  initShared();
+  const poles = [], arms = [], heads = [];
+  for (const [x, z, ang, reach] of list) {
+    const fx = Math.sin(ang), fz = Math.cos(ang); // 道路側
+    const r = Math.max(1.4, reach);
+    poles.push([mat4(x, 0.15, z, 0.09, 8.6, 0.09)]);
+    arms.push([mat4(x + fx * r / 2, 8.6, z + fz * r / 2, 0.08, 0.08, r, Math.atan2(fx, fz))]);
+    heads.push([mat4(x + fx * r, 8.45, z + fz * r, 0.4, 0.14, 0.7, Math.atan2(fx, fz))]);
+  }
+  return [inst(poleGeo, metalMat, poles), inst(boxGeo, metalMat, arms), inst(boxGeo, lampHeadMat, heads, false)];
+}
+
+// ---------- 信号機・標識・橋脚（常時表示） ----------
+export function buildFixtures(scene) {
+  initShared();
+  const glow = [], nightMats = [{ m: lampHeadMat, day: new THREE.Color(0x6a6c70), night: new THREE.Color(0xfff1d6) }];
+  const addGlow = (x, y, z, c, s, night = 1) => { glow.push({ x, y, z, c, s, night }); return glow.length - 1; };
+  const concrete = new THREE.MeshStandardMaterial({ color: 0x9c9a94, roughness: 0.9 });
+  const L = { poles: [], cpoles: [], boxes: [], housing: [], pier: [] };
+  // 橋脚
+  for (const [x, z, ang, h, w] of M.props.piers) { L.pier.push([mat4(x, 0, z, 1.9, h - 1.4, 1.9, ang)]); L.pier.push([mat4(x, h - 2.4, z, w * 0.85, 1.1, 1.9, ang)]); }
+  // 信号機
+  const lampGeo = new THREE.CircleGeometry(0.15, 18);
+  const lampMat = new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false });
+  const arrowMat = new THREE.MeshBasicMaterial({ color: 0xffffff, map: arrowTexture(), toneMapped: false });
+  const lamps = [], arrows = [], approaches = [];
+  const T = new THREE.Matrix4(), Rm = new THREE.Matrix4(), Mx = new THREE.Matrix4();
+  for (const [ci, ax, ei, d, px, pz, hx, hz, ry] of M.props.signals) {
+    const cl = M.clusters[ci]; if (!cl) continue;
+    const y = 5.4;
+    L.cpoles.push([mat4(px, 0.15, pz, 0.13, 6.2, 0.13)]);
+    const alen = Math.hypot(hx - px, hz - pz) + 0.4;
+    L.boxes.push([mat4((hx + px) / 2, y + 0.42, (hz + pz) / 2, alen, 0.1, 0.1, Math.atan2(-(hz - pz), hx - px))]);
+    L.housing.push([mat4(hx, y - 0.23, hz, 1.32, 0.46, 0.28, ry)]);
+    const ap = { cl, axis: ax, lamps: {}, glow: {}, state: '' };
+    Rm.makeRotationY(ry); T.makeTranslation(hx, y, hz);
+    const tx = -Math.sin(ry), tz = -Math.cos(ry);
+    const lamp = (lx, ly, list) => { Mx.makeTranslation(lx, ly, 0.145); const W = new THREE.Matrix4().multiplyMatrices(T, Rm).multiply(Mx); list.push([W, 0x111111]); return [list.length - 1, new THREE.Vector3().setFromMatrixPosition(W)]; };
+    for (const [k, lx] of [['G', -0.42], ['Y', 0], ['R', 0.42]]) { const [idx, p] = lamp(lx, 0, lamps); ap.lamps[k] = idx; ap.glow[k] = addGlow(p.x - tx * 0.1, p.y, p.z - tz * 0.1, [0, 0, 0], 1.6, 0); }
+    if (cl.tm.A > 0) {
+      const sub = new THREE.Vector3(0.42, -0.47, 0).applyMatrix4(Rm);
+      L.housing.push([mat4(hx + sub.x, y - 0.68, hz + sub.z, 0.44, 0.42, 0.26, ry)]);
+      const [idx, p] = lamp(0.42, -0.47, arrows); ap.lamps.A = idx; ap.glow.A = addGlow(p.x - tx * 0.1, p.y, p.z - tz * 0.1, [0, 0, 0], 1.2, 0);
+    }
+    approaches.push(ap);
+  }
+  // 標識
+  const signMats = new Map(), signs = new Map(), backs = [];
+  const sm = (key, fn) => { if (!signMats.has(key)) { signMats.set(key, new THREE.MeshStandardMaterial({ map: fn(), alphaTest: 0.4, roughness: 0.5 })); signs.set(key, []); } return signs.get(key); };
+  for (const [kind, sp, x, z, ry] of M.props.signs) {
+    const key = kind === 'stop' ? 'stop' : 'spd' + sp, size = kind === 'stop' ? 0.8 : 0.6, y = kind === 'stop' ? 2.1 : 2.3;
+    L.poles.push([mat4(x, 0.15, z, 0.04, y + 0.3, 0.04)]);
+    sm(key, kind === 'stop' ? stopSignTexture : () => speedSignTexture(sp)).push([mat4(x, 0.15 + y, z, size, size, 1, ry)]);
+    backs.push([mat4(x + Math.sin(ry) * -0.02, 0.15 + y, z + Math.cos(ry) * -0.02, size, size, 1, ry + Math.PI)]);
+  }
+  const plane = new THREE.PlaneGeometry(1, 1), disc = new THREE.CircleGeometry(0.5, 20);
+  for (const [k, list] of signs) if (list.length) scene.add(inst(plane, signMats.get(k), list, false));
+  if (backs.length) scene.add(inst(disc, new THREE.MeshStandardMaterial({ color: 0x777b80, roughness: 0.6, metalness: 0.5 }), backs, false));
+  for (const [k, geo, mat] of [['poles', poleGeo, metalMat], ['cpoles', poleGeo, concrete], ['boxes', boxGeo, metalMat], ['housing', boxGeo, new THREE.MeshStandardMaterial({ color: 0x3b3e42, roughness: 0.5, metalness: 0.5 })], ['pier', boxGeo, concrete]]) if (L[k].length) scene.add(inst(geo, mat, L[k]));
+  const lampMesh = lamps.length ? inst(lampGeo, lampMat, lamps, false) : null, arrowMesh = arrows.length ? inst(lampGeo, arrowMat, arrows, false) : null;
+  if (lampMesh) scene.add(lampMesh); if (arrowMesh) scene.add(arrowMesh);
+  // 高架の照明
+  for (const e of M.edges) {
+    if (!e.elev || e.cls !== 'motorway') continue;
+    for (let s = 20; s < e.L; s += 45) {
+      const c = e.cum; let k = 0; while (k < c.length - 2 && c[k + 1] < s) k++;
+      const Lk = c[k + 1] - c[k] || 1, t = (s - c[k]) / Lk, x = e.px[k] + (e.px[k + 1] - e.px[k]) * t, z = e.pz[k] + (e.pz[k + 1] - e.pz[k]) * t, y = e.ph[k] + (e.ph[k + 1] - e.ph[k]) * t;
+      if (y < 5) continue;
+      const tx = (e.px[k + 1] - e.px[k]) / Lk, tz = (e.pz[k + 1] - e.pz[k]) / Lk;
+      addGlow(x + tz * (e.w / 2 - 0.6), y + 2.8, z - tx * (e.w / 2 - 0.6), [1.0, 0.78, 0.45], 5, 1);
+    }
+  }
+  const ON = { G: [0.0, 0.95, 0.72], Y: [1.0, 0.62, 0.0], R: [1.0, 0.07, 0.04], A: [0.15, 1.0, 0.45] }, OFF = [0.045, 0.05, 0.05];
+  const col = new THREE.Color(); let first = true;
+  function updateSignals(t) {
+    let changed = false;
+    for (const ap of approaches) {
+      const st = signalState(ap.cl, ap.axis, t);
+      if (st === ap.state && !first) continue;
+      ap.state = st; changed = true;
+      const on = { G: st === 'G', Y: st === 'Y', R: st === 'R' || st === 'RA', A: st === 'RA' };
+      for (const k of ['G', 'Y', 'R', 'A']) {
+        if (ap.lamps[k] == null) continue;
+        const c = on[k] ? ON[k] : OFF, mesh = k === 'A' ? arrowMesh : lampMesh, mul = on[k] ? 1.6 : 1;
+        mesh.setColorAt(ap.lamps[k], col.setRGB(c[0] * mul, c[1] * mul, c[2] * mul));
+        glow[ap.glow[k]].c = on[k] ? ON[k] : [0, 0, 0];
+      }
+    }
+    if (changed) { if (lampMesh) lampMesh.instanceColor.needsUpdate = true; if (arrowMesh) arrowMesh.instanceColor.needsUpdate = true; }
+    first = false; return changed;
+  }
+  return { glow, nightMats, updateSignals };
+}
