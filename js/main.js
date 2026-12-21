@@ -118,7 +118,7 @@ async function init() {
   landmarks = buildLandmarks(scene); world.glow.push(...landmarks.glow);
   buildBusStopSigns(scene); bus = new BusMode(scene);
   chunks = new ChunkManager(scene, wm, fac);
-  if (M.l2 && !IS_PHONE) chunks.l2 = new L2Manager(scene, tall, fac);
+  if (M.l2) chunks.l2 = new L2Manager(scene, tall, fac, IS_PHONE);
   status('車両を準備中…'); await tick0();
   mats = carMaterials();
   fx = new FX(scene, glowTex);
@@ -154,7 +154,7 @@ async function init() {
   $('loadingBar').value = $('loadingBar').max;
   document.body.classList.remove('loading');
   $('settings').inert = false;
-  status(goLabel()); $('go').disabled = false;
+  photoStatus(); status(goLabel()); $('go').disabled = false;
   loop();
   setupTouch(keys, (code) => window.dispatchEvent(new KeyboardEvent('keydown', { code })), () => { S.manual = player.perf.trans === 'MT'; S.blink = player.blink; return S; });
   window.__nd = { THREE, scene, bus, startBus, stopBus, chunks, ll, resetToRoad, world, renderer, traffic, player, S, camera, applyEnvironment, M, rules: R2, snapCam: () => { camInit = false; } };
@@ -351,6 +351,12 @@ function segUI(id, get, cb) {
 }
 segUI('tspd', () => S.tspeed, (v) => { S.tspeed = +v; });
 segUI('wxs', () => S.weather, (v) => { S.weather = v; applyEnvironment(true); });
+function photoStatus() {
+  $('photoState').textContent = chunks?.l2 && player ? chunks.l2.describe(player.x,player.z) : '詳細データなし';
+}
+segUI('photoMode', () => chunks?.l2?.photos === false ? '0' : '1', v => {
+  chunks?.l2?.setPhotos(v==='1'); photoStatus();
+});
 segUI('qual', () => S.quality, (v) => { S.quality = v; applyQuality(); });
 segUI('rules', () => (S.rules ? '1' : '0'), (v) => { S.rules = v === '1'; });
 { const sel = $('route'); ROUTES.forEach((R, i) => { const o = document.createElement('option'); o.value = i; o.textContent = `${R.id}　${R.title}`; sel.appendChild(o); }); }
@@ -435,7 +441,7 @@ function toggleMenu() {
     turn = null; showcase.classList.remove('dragging');
     camera.clearViewOffset(); camera.fov = 60; resize(); camInit = false;
   }
-  if (S.menu) { previewAngle = 0.72; $('tod').value = S.tod; $('todv').textContent = fmtT(S.tod); }
+  if (S.menu) { photoStatus(); previewAngle = 0.72; $('tod').value = S.tod; $('todv').textContent = fmtT(S.tod); }
   clearKeys();
 }
 $('go').onclick = () => {

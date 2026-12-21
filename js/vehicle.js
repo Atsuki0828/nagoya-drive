@@ -391,6 +391,7 @@ export class PlayerCar {
   }
   collideWorld() {
     const ground = this.y < 2.5;
+    const startX=this.x, startZ=this.z;
     for (const [cx, cz, rr] of this.circles()) {
       // 高架のガードレール
       if (!ground) {
@@ -405,6 +406,22 @@ export class PlayerCar {
       for (const ox of [-rr, rr]) for (const oz of [-rr, rr]) ks.add(M.gk(Math.floor((cx + ox) / M.WG), Math.floor((cz + oz) / M.WG)));
       let onRoad = null;
       for (const k of ks) {
+        const posts = M.posts?.get(k);
+        if (posts) for (const post of posts) {
+          if (visited.has(post)) continue;
+          visited.add(post);
+          // 先の接触で押し戻された分を車体の各円にも反映する。
+          let nx=cx+(this.x-startX)-post.x, nz=cz+(this.z-startZ)-post.z;
+          const dist=Math.hypot(nx,nz), pen=rr+post.r-dist;
+          if (pen<=0) continue;
+          if (dist>1e-6) { nx/=dist; nz/=dist; }
+          else {
+            const speed=Math.hypot(this.vx,this.vz);
+            nx=speed>1e-6 ? -this.vx/speed : 1;
+            nz=speed>1e-6 ? -this.vz/speed : 0;
+          }
+          this.hitStatic(post.x+nx*post.r,post.z+nz*post.r,nx,nz,pen,4);
+        }
         const ws = M.walls.get(k); if (!ws) continue;
         for (const w of ws) {
           if (visited.has(w)) continue;

@@ -47,17 +47,17 @@ export function styleOf(b) {
 }
 
 let FT = null;
-export function facadeMaterial(roofMap = null) {
+export function facadeMaterial() {
   const T = FT || (FT = { shops: storefrontAtlas(), A: facadeAtlas('A'), B: facadeAtlas('B'), C: facadeAtlas('C'), D: facadeAtlas('D'), E: facadeAtlas('E') });
   const m = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.8, metalness: 0, flatShading: true });
   m.onBeforeCompile = (sh) => {
-    Object.assign(sh.uniforms, { fStore: { value: T.shops }, fA: { value: T.A.map }, pA: { value: T.A.prop }, fB: { value: T.B.map }, pB: { value: T.B.prop }, fC: { value: T.C.map }, pC: { value: T.C.prop }, fD: { value: T.D.map }, pD: { value: T.D.prop }, fE: { value: T.E.map }, pE: { value: T.E.prop }, uNight: shared.uNight, uRoof: { value: roofMap } });
+    Object.assign(sh.uniforms, { fStore: { value: T.shops }, fA: { value: T.A.map }, pA: { value: T.A.prop }, fB: { value: T.B.map }, pB: { value: T.B.prop }, fC: { value: T.C.map }, pC: { value: T.C.prop }, fD: { value: T.D.map }, pD: { value: T.D.prop }, fE: { value: T.E.map }, pE: { value: T.E.prop }, uNight: shared.uNight });
     sh.vertexShader = sh.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute vec3 aInfo; attribute vec2 aDir; varying vec3 vWP; varying float vSeed; varying float vStyle; varying vec2 vDir; varying float vHeight;' + (roofMap ? '\nattribute vec2 aUv; varying vec2 vUv2;' : ''))
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\n vWP = (modelMatrix * vec4(transformed, 1.0)).xyz; vSeed = aInfo.x / 255.0; vStyle = aInfo.y; vHeight = aInfo.z * 0.1; vDir = aDir;' + (roofMap ? ' vUv2 = aUv;' : ''));
+      .replace('#include <common>', '#include <common>\nattribute vec3 aInfo; attribute vec2 aDir; varying vec3 vWP; varying float vSeed; varying float vStyle; varying vec2 vDir; varying float vHeight;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\n vWP = (modelMatrix * vec4(transformed, 1.0)).xyz; vSeed = aInfo.x / 255.0; vStyle = aInfo.y; vHeight = aInfo.z * 0.1; vDir = aDir;');
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <common>', `#include <common>
-        varying float vHeight; uniform sampler2D fStore, fA, pA, fB, pB, fC, pC, fD, pD, fE, pE; uniform float uNight; varying vec3 vWP; varying float vSeed; varying float vStyle; varying vec2 vDir;` + (roofMap ? '\nuniform sampler2D uRoof; varying vec2 vUv2;' : ''))
+        varying float vHeight; uniform sampler2D fStore, fA, pA, fB, pB, fC, pC, fD, pD, fE, pE; uniform float uNight; varying vec3 vWP; varying float vSeed; varying float vStyle; varying vec2 vDir;`)
       .replace('#include <map_fragment>', `
         vec3 fEmis = vec3(0.0); float fRough = 0.9; float fMetal = 0.0;
         float code = floor(vStyle + 0.5);
@@ -165,29 +165,12 @@ export function facadeMaterial(roofMap = null) {
             fRough = mix(0.22,0.72,frameMask);
             fEmis *= 1.0-frameMask;
           }
-        }` + (roofMap ? `
-        { vec3 ph = texture2D(uRoof, vUv2).rgb; float isWall = step(0.25, dot(vDir, vDir));
-          if (isWall < 0.5) { diffuseColor.rgb = ph * 1.05; fRough = 0.85; fMetal = 0.0; }
-          else {
-            // 近景でも写真の窓割りと色を残す。黒い欠損画素と夜間は生成面を補助に使う。
-            float distanceFade = smoothstep(35.0,175.0,length(vWP-cameraPosition));
-            float nearPhoto = special > 0.0 ? 0.32 : 0.62;
-            if (shop > 0.5 && vWP.y < 4.35) nearPhoto = 0.22;
-            float far = mix(nearPhoto,1.0,distanceFade);
-            // 元画像の細部を弱く強調し、明るい写真でも窓枠の濃淡を保つ。
-            vec3 low = texture2D(uRoof,vUv2,1.6).rgb;
-            ph = clamp(ph + (ph-low)*0.38*(1.0-distanceFade),0.0,1.0);
-            float grain = clamp(dot(diffuseColor.rgb,vec3(0.333))*2.0,0.28,1.4);
-            ph *= mix(grain,1.0,0.48+0.52*distanceFade);
-            far *= (1.0 - uNight * 0.55) * smoothstep(0.003, 0.045, dot(ph, vec3(0.333)));
-            diffuseColor.rgb = mix(diffuseColor.rgb, ph, far);
-            fRough = mix(fRough, 0.45, far); fMetal = mix(fMetal, 0.15, far); fEmis *= mix(1.0, 0.6, far);
-          } }` : ''))
+        }`)
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = fRough;')
       .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = fMetal;')
       .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance += fEmis;');
   };
-  m.customProgramCacheKey = () => (roofMap ? 'facR' : 'fac');
+  m.customProgramCacheKey = () => 'fac';
   return m;
 }
 

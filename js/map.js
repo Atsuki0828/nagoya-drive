@@ -114,6 +114,16 @@ export async function loadMap(base = 'map/', onProgress = () => {}) {
       }
     return cells;
   };
+  // 円柱は地上の自車用。幹と街灯は描画区画に合わせて登録・解除する。
+  M.posts = new Map();
+  M.addPosts = (trees, lights) => indexPosts(M.posts, trees, lights);
+  M.removePosts = entries => {
+    for (const [k,post] of entries) {
+      const set=M.posts.get(k);
+      set.delete(post); if (!set.size) M.posts.delete(k);
+    }
+  };
+  indexPosts(M.posts, [], [], M.props.signals, M.props.signs);
   M.wallCells = new Map();
   M.addChunkWalls = (key) => {
     if (M.wallCells.has(key)) return;
@@ -274,3 +284,23 @@ export function nearestElevated(x, z, yRef) {
   return best;
 }
 export function wallsNear(x, z) { return M.walls.get(M.gk(Math.floor(x / M.WG), Math.floor(z / M.WG))) || []; }
+
+
+export function indexPosts(grid, trees=[], lights=[], signals=[], signs=[]) {
+  const entries=[];
+  function add(x,z,r) {
+    const post={x,z,r};
+    for(let i=Math.floor((x-r)/M.WG);i<=Math.floor((x+r)/M.WG);i++)
+      for(let j=Math.floor((z-r)/M.WG);j<=Math.floor((z+r)/M.WG);j++) {
+        const key=M.gk(i,j);
+        if(!grid.has(key)) grid.set(key,new Set());
+        grid.get(key).add(post);
+        entries.push([key,post]);
+      }
+  }
+  for(const [x,z] of trees) add(x,z,0.18);
+  for(const [x,z] of lights) add(x,z,0.09);
+  for(const [,,,,x,z] of signals) add(x,z,0.13);
+  for(const [,,x,z] of signs) add(x,z,0.04);
+  return entries;
+}

@@ -167,6 +167,7 @@ export class ChunkManager {
       // 建物（低層。高層は常時表示側）
       const bl = (M.bldCh.get(k) || []).filter((b) => b.h < 16 && !b.hide && !(b.l2 && this.l2 && M.l2.cells[b.l2]));
       if (bl.length) { const g = buildingGeometry(bl); const me = new THREE.Mesh(g, this.fac); me.castShadow = me.receiveShadow = true; grp.add(me); }
+      ch.posts = M.addPosts(this.treeCh.get(k),this.lightCh.get(k));
       // 樹木・街灯
       const tr = this.treeCh.get(k); if (tr) for (const m of treeInst(tr)) grp.add(m);
       const li = this.lightCh.get(k); if (li) { for (const m of lightInst(li)) grp.add(m); ch.lights = li; }
@@ -178,6 +179,7 @@ export class ChunkManager {
     this.scene.remove(ch.grp);
     ch.grp.traverse((o) => { if (o.geometry && !o.geometry.userData.shared) o.geometry.dispose(); });
     this.loaded.delete(k);
+    if (ch.posts) M.removePosts(ch.posts);
     M.removeChunkWalls(k); M.cmask.delete(k);
     if (this.l2) this.l2.release(this.cellOf(k));
   }
