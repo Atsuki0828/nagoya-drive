@@ -196,7 +196,10 @@ function resetToRoad(repair) {
     }
   }
   if (repair) { player.build(player.type, true); fx.clearDebris(); }
-  if (best) player.place(best.p.x, best.p.z, Math.atan2(best.p.tx, best.p.tz), best.p.y);
+  if (best) {
+    player.place(best.p.x, best.p.z, Math.atan2(best.p.tx, best.p.tz), best.p.y);
+    camInit = false;
+  }
 }
 // オービス（名古屋高速と幹線道路）
 function buildOrbis() {
@@ -301,7 +304,7 @@ addEventListener('keydown', (e) => {
   if (e.code === 'KeyQ') player.blink = player.blink === 'L' ? null : 'L';
   if (e.code === 'KeyE') player.blink = player.blink === 'R' ? null : 'R';
   if (e.code === 'KeyH') player.blink = player.blink === 'H' ? null : 'H';
-  if (e.code === 'KeyC') { S.cam = (S.cam + 1) % 3; $('cam').textContent = ['追従', '運転席', '俯瞰'][S.cam]; }
+  if (e.code === 'KeyC') { camInit = false; camOrbit = 0; S.cam = (S.cam + 1) % 3; $('cam').textContent = ['追従', '運転席', '俯瞰'][S.cam]; }
   if (e.code === 'KeyR') { resetToRoad(true); toast('車線に戻して修理しました', 'info'); }
   if (e.code === 'KeyT') { resetToRoad(false); toast('車線に戻しました（損傷はそのまま）', 'info'); }
   if (e.code === 'KeyX' || e.code === 'ShiftLeft') keys.shiftUp = true;
@@ -312,12 +315,26 @@ addEventListener('keydown', (e) => {
   if (e.code === 'KeyF') { const f = $('fps'); f.style.display = f.style.display === 'none' ? '' : 'none'; }
 });
 addEventListener('keyup', (e) => { if (KMAP[e.code]) keys[KMAP[e.code]] = false; });
-function clearKeys() { for (const k in keys) delete keys[k]; }
+function clearKeys() {
+  for (const k in keys) delete keys[k];
+  drag = null; camOrbit = 0;
+}
 addEventListener('blur', clearKeys);
 let drag = null, camOrbit = 0;
-$('c').addEventListener('pointerdown', (e) => { if (e.pointerType === 'mouse') drag = e.clientX; });
-addEventListener('pointerup', () => { drag = null; });
-addEventListener('pointermove', (e) => { if (drag != null && !S.menu) { camOrbit -= (e.clientX - drag) * 0.006; drag = e.clientX; } });
+$('c').addEventListener('pointerdown', e => {
+  if (drag || e.button || S.menu || S.bigmap) return;
+  drag = { id: e.pointerId, x: e.clientX };
+  $('c').setPointerCapture(e.pointerId);
+});
+for (const event of ['pointerup', 'pointercancel', 'lostpointercapture']) {
+  $('c').addEventListener(event, e => { if (e.pointerId === drag?.id) drag = null; });
+}
+$('c').addEventListener('pointermove', e => {
+  if (e.pointerId !== drag?.id || S.menu || S.bigmap) return;
+  const range = S.cam === 1 ? 1.35 : Math.PI;
+  camOrbit = clamp(camOrbit - (e.clientX - drag.x) * 0.006, -range, range);
+  drag.x = e.clientX;
+});
 
 // ---------- メニュー・チューニング ----------
 function segUI(id, get, cb) {
@@ -853,7 +870,9 @@ function rulesUpdate(dt, ev) {
 }
 
 // ---------- カメラ ----------
-const camPos = new THREE.Vector3(); let camInit = false;
+const eye = new THREE.Vector3();
+const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
+let camInit = false, followYaw = 0, followHeight = 0, followSpeed = 0, headTurn = 0;
 const showcase = $('showcase');
 let previewAngle = 0.72, turn = null;
 showcase.addEventListener('pointerdown', e => {
@@ -918,32 +937,45 @@ function preview() {
 }
 function updateCamera(dt) {
   if (S.menu) { preview(); return; }
-  const fx = Math.sin(player.yaw), fz = Math.cos(player.yaw);
-  player.interior.visible = S.cam === 1;
-  document.body.classList.toggle('cockpit', S.cam === 1);
-  if (S.cam === 1) {
-    const e = player.eye.clone(); player.group.localToWorld(e);
-    camera.position.copy(e);
-    const look = player.yaw + player.steer * 0.35 + camOrbit;
-    camera.lookAt(e.x + Math.sin(look) * 10, e.y - 0.6 + 10 * player.slope, e.z + Math.cos(look) * 10);
-    if (camera.fov !== 68) { camera.fov = 68; camera.updateProjectionMatrix(); resize(); }
-    camOrbit *= Math.pow(0.1, dt); camInit = false; return;
+  const driver = S.cam === 1, overhead = S.cam === 2;
+  player.interior.visible = driver;
+  document.body.classList.toggle('cockpit', driver);
+  if (!drag) camOrbit *= Math.exp(-4.6 * dt);
+  const damp = rate => camInit ? 1 - Math.exp(-rate * dt) : 1;
+  const motion = reducedMotion.matches ? 0 : 1;
+  const fov = driver ? 68 : 60;
+  if (camera.fov !== fov) { camera.fov = fov; resize(); }
+  if (driver) {
+    player.group.localToWorld(eye.copy(player.eye));
+    camera.position.copy(eye);
+    const lead = motion * clamp(player.r * 0.23, -0.14, 0.14);
+    headTurn = lerp(headTurn, lead, damp(6));
+    const look = player.yaw + headTurn + camOrbit;
+    const pitch = player.slope - motion * player.pitchV * 0.23;
+    camera.lookAt(eye.x + Math.sin(look) * 10, eye.y - 0.6 + pitch * 10, eye.z + Math.cos(look) * 10);
+    camInit = true;
+    return;
   }
-  if (camera.fov !== 60) { camera.fov = 60; camera.updateProjectionMatrix(); resize(); }
-  if (drag == null) camOrbit *= Math.pow(0.15, dt);
-  const sp = player.sp, yaw = player.yaw + camOrbit, bx = Math.sin(yaw), bz = Math.cos(yaw);
+  // 位置の遅れで高速時に車が小さくならないよう、方位、上下動、車間だけを平滑化。
+  const heading = player.yaw + motion * clamp(player.slipAngle, -0.28, 0.28) * 0.45;
+  followYaw += wrap(heading - followYaw) * damp(overhead ? 6 : 10);
+  followSpeed = lerp(followSpeed, Math.min(36, player.speed), damp(3));
+  followHeight = lerp(followHeight, player.y, damp(14));
+  camInit = true;
+  const yaw = followYaw + camOrbit;
   const narrow = Math.max(0, 1 / camera.aspect - 1);
-  const dist = S.cam === 0 ? sp.L * 1.28 + 0.7 + player.speed * 0.04 + narrow * 1.28 : 40;
-  const hgt = S.cam === 0 ? player.height + 1.37 + narrow * 0.78 + (sp.L > 8 ? 1.2 : 0) : 55;
-  const tgt = new THREE.Vector3(player.x - bx * dist, player.y + hgt - Math.sin(player.slope) * dist, player.z - bz * dist);
-  if (!camInit) { camPos.copy(tgt); camInit = true; }
-  camPos.lerp(tgt, 1 - Math.exp(-dt * (S.cam === 0 ? 7 : 3)));
-  camera.position.copy(camPos);
-  camera.lookAt(player.x + fx * 5, player.y + (S.cam === 0 ? 0.94 - narrow * 0.59 + player.slope * 5 : 0), player.z + fz * 5);
+  const dist = overhead ? 40 : player.sp.L * 1.28 + 0.7 + motion * followSpeed * 0.033 + narrow * 1.28;
+  const hgt = overhead ? 55 : player.height + 1.37 + narrow * 0.78 + (player.sp.L > 8 ? 1.2 : 0);
+  const slope = overhead ? 0 : Math.sin(player.slope) * Math.cos(camOrbit);
+  camera.position.set(player.x - Math.sin(yaw) * dist, followHeight + hgt - slope * dist, player.z - Math.cos(yaw) * dist);
+  const lead = motion * clamp(player.r * 0.21, -0.13, 0.13);
+  const look = yaw + lead * Math.cos(camOrbit);
+  camera.lookAt(player.x + Math.sin(look) * 5, player.y + (overhead ? 0 : 0.94 - narrow * 0.59 + slope * 5), player.z + Math.cos(look) * 5);
 }
 
 // ---------- ループ ----------
 const clock = new THREE.Clock();
+let tripMeters = 0;
 let simTime = 0, frame = 0, fpsT = 0, fpsN = 0, lastEnv = 0, flashT = 0, smokeT = 0;
 function loop() {
   requestAnimationFrame(loop);
@@ -963,7 +995,11 @@ function loop() {
   let inp = S.menu ? {} : keys;
   if (bus && bus.active && bus.door) inp = { space: true };
   if (traveling) { renderer.render(scene, camera); return; }
-  if (S.started) player.update(dt, inp, { wet: S.weather === 'rain' }, traffic);
+  if (S.started) {
+    const before = player.speed;
+    player.update(dt, inp, { wet: S.weather === 'rain' }, traffic);
+    tripMeters += (before + player.speed) * dt / 2;
+  }
   // 出発前は place() で設定した位置を保ち、クリープと衝突を開始しない。
   traffic.update(dt, simTime, S.started ? player : null);
   chunks.update(player.x, player.z, 1);
@@ -1039,6 +1075,10 @@ function hud(info, lamps) {
   const kmh = Math.round(info.kmh);
   const sp = $('spd'); sp.textContent = kmh; sp.className = info.over >= 20 ? 'way' : info.over >= 10 ? 'over' : '';
   $('limit').textContent = R2.limit;
+  $('trip').textContent = (tripMeters / 1000).toFixed(2) + ' km';
+  $('pedalGas').style.width = Math.round(player.throttle * 100) + '%';
+  $('pedalStop').style.width = Math.round(player.brakeInput * 100) + '%';
+  $('dmg').hidden = player.dmg.total < 0.01;
   const p = player.perf;
   $('bar').firstElementChild.style.width = Math.min(100, player.rpm / p.redline * 100) + '%';
   $('bar').firstElementChild.classList.toggle('red', player.rpm > p.redline * 0.9);
@@ -1046,8 +1086,8 @@ function hud(info, lamps) {
   $('bL').classList.toggle('on', lamps.onL); $('bR').classList.toggle('on', lamps.onR);
   $('gear').textContent = player.gear < 0 ? 'R' : player.gear === 0 ? 'N' : (p.trans === 'AT' ? 'D' : '') + player.gear;
   $('road').firstElementChild.textContent = R2.name || '—';
-  $('assist').hidden = !(player.tcsOn || player.absOn);
-  $('assist').textContent = player.absOn ? 'ABS' : 'TCS';
+  $('assist').hidden = !(player.tcsOn || player.absOn || keys.space);
+  $('assist').textContent = keys.space ? 'P' : player.absOn ? 'ABS' : 'TCS';
   const D = player.dmg, col = (v) => (v < 0.05 ? '#3a4651' : v < 0.15 ? '#e0a020' : '#ff4a3d');
   $('dF').style.background = col(D.front); $('dR').style.background = col(D.rear); $('dL').style.background = col(D.left); $('dRt').style.background = col(D.right);
   $('dE').textContent = 'エンジン ' + Math.round(D.engine * 100) + '%'; $('dE').style.color = D.engine > 0.8 ? '' : D.engine > 0.4 ? '#e0a020' : '#ff4a3d';

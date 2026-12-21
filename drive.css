@@ -184,3 +184,20 @@ body.loading #settings { opacity:.66; }
 @media(prefers-reduced-motion:reduce) {
   *,*::after { transition:none !important; animation:none !important; }
 }
+
+#c { touch-action:none; }
+#dmg[hidden] { display:none; }
+#cluster { background:linear-gradient(135deg,#132231ed,#06101bea); border-color:#c7d5e436; }
+#cluster>div:first-child { white-space:nowrap; display:flex; align-items:baseline; }
+#cluster #unit { margin-left:8px; letter-spacing:.05em; }
+#tripRow { grid-column:1/-1; grid-row:4; display:flex; align-items:center; gap:8px;
+  border-top:1px solid var(--line); padding-top:7px; margin-top:2px; font:700 14px var(--numbers); color:#ccdae3; }
+#tripRow span { letter-spacing:.14em; font-size:11px; color:#98adbb; }
+#pedalBars { width:76px; margin-left:auto; height:11px; background:linear-gradient(#fbfcff21 0 4px,transparent 4px 7px,#fbfcff21 7px); }
+#pedalBars i { display:block; width:0; height:4px; background:var(--aoi); border-radius:2px; }
+#pedalBars #pedalStop { background:#ff7668; margin-top:3px; }
+#bar i { transition:width .08s linear; }
+#gear { background:#5ee6c21c; border-radius:5px; line-height:1.24; }
+#cluster #row { grid-row:3; }
+body.touch #cluster #tripRow { font-size:16px; }
+@media(max-height:510px),(max-width:520px) { #cluster #tripRow { display:none; } }

@@ -103,11 +103,14 @@
   <div id="help" class="panel"><button id="openMap"><kbd>M</kbd> 地図</button><button id="openMenu"><kbd>Esc</kbd> 設定</button></div>
   <div id="mapwrap" class="panel"><canvas id="map" width="440" height="440"></canvas></div>
   <div id="toasts"></div>
-  <div id="dmg" class="panel"><div id="car"><i id="dF"></i><i id="dL"></i><i id="dRt"></i><i id="dR"></i></div><span id="dE">エンジン 100%</span></div>
+  <div id="dmg" class="panel" hidden><div id="car"><i id="dF"></i><i id="dL"></i><i id="dRt"></i><i id="dR"></i></div><span id="dE">エンジン 100%</span></div>
   <div id="cluster" class="panel">
     <div><span id="spd">0</span><span id="unit">km/h</span></div>
     <div id="limit">50</div>
     <div id="bar"><i></i></div>
+    <div id="tripRow"><span>TRIP</span><b id="trip">0.00 km</b>
+      <div id="pedalBars" aria-label="アクセルとブレーキの入力"><i id="pedalGas"></i><i id="pedalStop"></i></div>
+    </div>
     <div id="row"><span class="blk" id="bL">◀</span><span id="rpm">800 rpm</span><span id="gear">D1</span><span id="cam">追従</span><span id="assist" hidden></span><span class="blk" id="bR">▶</span></div>
   </div>
 </div>
