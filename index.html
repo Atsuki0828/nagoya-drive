@@ -86,7 +86,7 @@
 <link rel="stylesheet" href="drive.css">
 <script type="importmap">{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js" } }</script>
 </head>
-<body>
+<body class="loading">
 <canvas id="c"></canvas>
 <div id="flash"></div>
 <div id="bigmap"><div id="bmbox" class="panel"><div id="bmbar"><span>現在地　<b id="bmloc">—</b></span><span><span class="lg"><i style="background:#2fe0b8"></i>名古屋高速</span><span class="lg"><i style="background:#c9b37a"></i>幹線道路</span><span class="lg"><i style="background:transparent;border:1px dashed #2fe0b8;height:8px"></i>交通シミュレーション範囲(1km)</span><span class="lg"><i style="background:#ff4a3d;width:8px;height:8px;border-radius:50%"></i>オービス</span></span><span><span id="bmhint">ホイール／ピンチで拡大・ドラッグで移動・タップでワープ</span> <button id="bmclose" aria-label="全体マップを閉じる">✕</button></span></div><div id="bmwrap"><canvas id="bm"></canvas><div id="bmctl"><button id="bmin">＋</button><button id="bmout">－</button><button id="bmhere">現在地</button><button id="bmall">全体</button><span id="bmzoom">×1.0</span></div></div><div id="bmjump"></div></div></div>
@@ -117,15 +117,15 @@
       <div class="brand"><svg width="41" height="32" viewBox="0 0 41 32" fill="currentColor" aria-hidden="true"><path d="M0 31 12 1h7L7 31Zm11 0L23 1h7L18 31Zm11 0L34 1h7L29 31Z"/></svg><h1>NAGOYA <em>DRIVE</em></h1></div>
       <div class="jp">名古屋ドライブシミュレーター</div>
     </header>
-    <div class="tabs"><button class="tab on" data-p="p1">走行設定</button><button class="tab" data-p="p2">車両設定</button><button class="tab" data-p="p3">操作方法</button></div>
-    <div id="settings">
+    <div class="tabs" aria-label="設定の切り替え"><button class="tab on" data-p="p1">走行設定</button><button class="tab" data-p="p2">車両設定</button><button class="tab" data-p="p3">操作方法</button></div>
+    <div id="settings" inert>
     <div class="pane on" id="p1">
       <div class="set">
         <label>モード</label><div class="seg" id="mode"><button data-v="free">自由走行</button><button data-v="bus">路線バス</button></div>
         <div id="routeRow" style="display:none;grid-column:1/-1"><select id="route"></select><div style="font-size:11px;color:var(--sub);margin-top:4px;line-height:1.5">停留所で待っているお客さんを乗せて得点を稼ぎます。停留所の前でしっかり止まって <b>O</b>（スマホは「ドア」）でドアを開け、乗り降りが済んだら閉めて発車。急ブレーキ・急ハンドル・信号無視・衝突・乗り残しは減点です。</div></div>
         <label for="tod">時刻</label><div class="tv"><input id="tod" type="range" min="0" max="24" step="0.05"><span class="val" id="todv"></span></div>
         <label>時間の流れ</label><div class="seg" id="tspd"><button data-v="0">止める</button><button data-v="1">実時間</button><button data-v="60">60倍</button></div>
-        <label>天気</label><div class="seg" id="wxs"><button data-v="clear">晴れ</button><button data-v="cloudy">くもり</button><button data-v="rain">雨</button></div>
+        <label>天気</label><div class="seg" id="wxs"><button data-v="clear"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2v3m0 14v3M2 12h3m14 0h3M5 5l2 2m10 10 2 2M5 19l2-2M17 7l2-2M17 12a5 5 0 1 1-10 0 5 5 0 1 1 10 0"/></svg>晴れ</button><button data-v="cloudy"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 18a5 5 0 1 1 1-10 6 6 0 0 1 11 3 3.5 3.5 0 0 1-1 7Z"/></svg>くもり</button><button data-v="rain"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 14a4 4 0 1 1 1-8 6 6 0 0 1 11 2 3 3 0 1 1 0 6Zm2 3-1 3m6-3-1 4m6-4-1 3"/></svg>雨</button></div>
         <label for="dens">交通量</label><div class="tv"><input id="dens" type="range" min="20" max="300" step="10"><span class="val" id="densv" style="min-width:82px"></span></div>
         <label>画質</label><div class="seg" id="qual"><button data-v="high">高</button><button data-v="mid">標準</button><button data-v="low">軽量</button></div>
         <label>ルール案内</label><div class="seg" id="rules"><button data-v="1">表示</button><button data-v="0">非表示</button></div>
@@ -156,13 +156,21 @@
       <div class="note">左側通行・右ハンドル。ATはブレーキを踏んだまま信号待ちができます。後退するときは停止後にブレーキを一度離して、もう一度長押しします。アクセルを長押しすると前進に戻ります。ぶつかると車体がへこみ、ガラスが割れ、バンパーやミラーが外れます。前から強くぶつけるとエンジンが壊れて出力が落ちます。</div>
     </div>
     </div>
+    <progress id="loadingBar" aria-label="街の読み込み" max="10" value="0"></progress>
     <button id="go" disabled aria-live="polite">読み込み中…</button>
     <div class="note">地図データ © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>（ODbL）／ 道路・建物: 3D都市モデル（<a href="https://www.mlit.go.jp/plateau/">Project PLATEAU</a>）国土交通省</div>
   </div>
-  <div id="selection" hidden>
+  <div id="showcase" hidden>
+    <button id="turnCar" aria-label="車を別の角度から見る" title="ドラッグで回転">
+      <svg width="23" height="18" viewBox="0 0 30 22" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+        <path d="M6 6C11 3 22 3 26 8S23 18 15 18 1 14 3 10M6 1v5h6" stroke-linecap="round" stroke-linejoin="round"/>
+      </svg>360°
+    </button>
+    <div id="selection" hidden>
     <button id="prevCar" aria-label="前の車種">‹</button>
-    <div><b id="modelName">セダン</b><span id="modelSpec"></span></div>
+    <div aria-live="polite"><b id="modelName">セダン</b><span id="modelSpec"></span></div>
     <button id="nextCar" aria-label="次の車種">›</button>
+    </div>
   </div>
 </div>
 <script type="module" src="js/main.js"></script>

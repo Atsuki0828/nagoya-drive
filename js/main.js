@@ -14,7 +14,10 @@ import { PlayerCar, FX, carMaterials } from './vehicle.js';
 import { SPECS, PLAYER_TYPES, TUNE, defaultPerf } from './carspecs.js';
 
 const $ = (id) => document.getElementById(id);
-const status = (t) => { $('go').textContent = t; };
+const status = t => {
+  $('go').textContent = t;
+  if (t.endsWith('…')) $('loadingBar').value++;
+};
 const tick0 = () => new Promise((r) => setTimeout(r, 0));
 
 const renderer = new THREE.WebGLRenderer({ canvas: $('c'), antialias: true, powerPreference: 'high-performance', logarithmicDepthBuffer: false });
@@ -148,6 +151,9 @@ async function init() {
   applyQuality();
   refreshStaticGlow();
   buildTuneUI();
+  $('loadingBar').value = $('loadingBar').max;
+  document.body.classList.remove('loading');
+  $('settings').inert = false;
   status(goLabel()); $('go').disabled = false;
   loop();
   setupTouch(keys, (code) => window.dispatchEvent(new KeyboardEvent('keydown', { code })), () => { S.manual = player.perf.trans === 'MT'; S.blink = player.blink; return S; });
@@ -316,17 +322,22 @@ addEventListener('pointermove', (e) => { if (drag != null && !S.menu) { camOrbit
 // ---------- メニュー・チューニング ----------
 function segUI(id, get, cb) {
   const el = $(id);
-  el.querySelectorAll('button').forEach((b) => {
-    if (String(get()) === b.dataset.v) { el.querySelectorAll('button').forEach((x) => x.classList.remove('on')); b.classList.add('on'); }
-    b.onclick = () => { el.querySelectorAll('button').forEach((x) => x.classList.remove('on')); b.classList.add('on'); cb(b.dataset.v); };
+  const reflect = () => el.querySelectorAll('button').forEach(b => {
+    const current = String(get()) === b.dataset.v;
+    b.classList.toggle('on', current);
+    b.setAttribute('aria-pressed', String(current));
   });
+  reflect();
+  for (const b of el.querySelectorAll('button')) {
+    b.onclick = () => { cb(b.dataset.v); reflect(); };
+  }
 }
 segUI('tspd', () => S.tspeed, (v) => { S.tspeed = +v; });
 segUI('wxs', () => S.weather, (v) => { S.weather = v; applyEnvironment(true); });
 segUI('qual', () => S.quality, (v) => { S.quality = v; applyQuality(); });
 segUI('rules', () => (S.rules ? '1' : '0'), (v) => { S.rules = v === '1'; });
 { const sel = $('route'); ROUTES.forEach((R, i) => { const o = document.createElement('option'); o.value = i; o.textContent = `${R.id}　${R.title}`; sel.appendChild(o); }); }
-segUI('mode', () => S.wantMode, (v) => { S.wantMode = v; $('routeRow').style.display = v === 'bus' ? '' : 'none'; $('go').textContent = goLabel(); });
+segUI('mode', () => S.wantMode, (v) => { S.wantMode = v; document.querySelector('[data-p=p2]').disabled = v === 'bus' || S.mode === 'bus'; $('routeRow').style.display = v === 'bus' ? '' : 'none'; $('go').textContent = goLabel(); });
 $('route').onchange = () => { $('go').textContent = goLabel(); };
 function goLabel() { if (!S.started) return S.wantMode === 'bus' ? 'バスで出発' : '走り出す'; if (S.wantMode === 'bus' && (S.mode !== 'bus' || +$('route').value !== S.route)) return 'この系統で出発'; if (S.wantMode === 'free' && S.mode === 'bus') return '自由走行に切り替え'; return '走行に戻る'; }
 const fmtT = (h) => `${String(Math.floor(h) % 24).padStart(2, '0')}:${String(Math.floor((h % 1) * 60)).padStart(2, '0')}`;
@@ -334,7 +345,18 @@ $('tod').value = S.tod; $('todv').textContent = fmtT(S.tod);
 $('tod').oninput = () => { S.tod = +$('tod').value; $('todv').textContent = fmtT(S.tod); applyEnvironment(); };
 $('dens').value = S.density; $('densv').textContent = S.density + '台/km²';
 $('dens').oninput = () => { S.density = +$('dens').value; $('densv').textContent = S.density + '台/km²'; if (traffic) traffic.setDensity(S.density, player); };
-document.querySelectorAll('.tab').forEach((t) => { t.onclick = () => { document.querySelectorAll('.tab').forEach((x) => x.classList.toggle('on', x === t)); document.querySelectorAll('.pane').forEach((p) => p.classList.toggle('on', p.id === t.dataset.p)); }; });
+for (const tab of document.querySelectorAll('.tab')) {
+  tab.setAttribute('aria-controls', tab.dataset.p);
+  tab.setAttribute('aria-pressed', String(tab.classList.contains('on')));
+  tab.onclick = () => {
+    for (const other of document.querySelectorAll('.tab')) {
+      other.classList.toggle('on', tab === other);
+      other.setAttribute('aria-pressed', String(tab === other));
+      $(other.dataset.p).classList.toggle('on', tab === other);
+    }
+    $('settings').scrollTop = 0;
+  };
+}
 function buildTuneUI() {
   const sel = $('cartype'); sel.innerHTML = '';
   for (const t of PLAYER_TYPES) { const o = document.createElement('option'); o.value = t; o.textContent = SPECS[t].label; sel.appendChild(o); }
@@ -373,7 +395,7 @@ function renderTune() {
       row.appendChild(s);
     } else {
       const wrap = document.createElement('div'); wrap.className = 'tv';
-      const r = document.createElement('input'); r.type = 'range'; r.min = t.min; r.max = t.max; r.step = t.step; r.value = p[t.k];
+      const r = document.createElement('input'); r.type = 'range'; lab.htmlFor = r.id = 'tune-' + t.k; r.min = t.min; r.max = t.max; r.step = t.step; r.value = p[t.k];
       const v = document.createElement('span'); v.className = 'val';
       const show = () => { const x = +r.value; v.textContent = (t.step < 1 ? x.toFixed(2) : Math.round(x)) + (t.unit ? ' ' + t.unit : ''); v.classList.toggle('mod', Math.abs(x - d[t.k]) > t.step / 2); };
       r.oninput = () => { p[t.k] = +r.value; if (t.k === 'mass') player.Iz = p.mass * (player.sp.L ** 2 + player.sp.W ** 2) / 12; show(); $('ps').textContent = Math.round(player.maxPowerPS()); $('modelSpec').textContent = [p.drive, p.gears.length + p.trans, $('ps').textContent + ' PS'].join('  ·  '); };
@@ -394,7 +416,7 @@ function toggleMenu() {
     player.group.visible = true;
     camera.clearViewOffset(); camera.fov = 60; resize(); camInit = false;
   }
-  if (S.menu) { $('tod').value = S.tod; $('todv').textContent = fmtT(S.tod); }
+  if (S.menu) { previewAngle = 0.72; $('tod').value = S.tod; $('todv').textContent = fmtT(S.tod); }
   clearKeys();
 }
 $('go').onclick = () => {
@@ -411,7 +433,7 @@ $('go').onclick = () => {
 };
 $('bAgain').onclick = () => startBus(S.route);
 $('bOther').onclick = () => { $('busres').classList.remove('on'); toggleMenu(); };
-$('bFree').onclick = () => { stopBus(); S.wantMode = 'free'; document.querySelectorAll('#mode button').forEach((b) => b.classList.toggle('on', b.dataset.v === 'free')); $('routeRow').style.display = 'none'; $('go').textContent = goLabel(); };
+$('bFree').onclick = () => { stopBus(); S.wantMode = 'free'; $('mode').querySelector('[data-v=free]').click(); $('routeRow').style.display = 'none'; $('go').textContent = goLabel(); };
 $('openMenu').onclick = toggleMenu;
 $('openMap').onclick = toggleBigMap;
 
@@ -830,6 +852,22 @@ function rulesUpdate(dt, ev) {
 
 // ---------- カメラ ----------
 const camPos = new THREE.Vector3(); let camInit = false;
+const showcase = $('showcase');
+let previewAngle = 0.72, turn = null;
+showcase.addEventListener('pointerdown', e => {
+  if (e.target.closest('button') || turn || e.button !== 0) return;
+  turn = { id: e.pointerId, x: e.clientX, start: previewAngle, width: showcase.clientWidth };
+  showcase.setPointerCapture(e.pointerId); showcase.classList.add('dragging');
+});
+showcase.addEventListener('pointermove', e => {
+  if (e.pointerId === turn?.id) previewAngle = turn.start - (e.clientX - turn.x) * 2 * Math.PI / turn.width;
+});
+for (const event of ['pointerup', 'pointercancel', 'lostpointercapture']) {
+  showcase.addEventListener(event, e => {
+    if (e.pointerId === turn?.id) { turn = null; showcase.classList.remove('dragging'); }
+  });
+}
+$('turnCar').onclick = () => { previewAngle += Math.PI / 2; };
 // メニューと車両プレビューを同じ描画面に配置する。
 function preview() {
   const busView = S.wantMode === 'bus' && !S.started;
@@ -844,15 +882,29 @@ function preview() {
   const car = busView ? previewBus : player;
   car.interior.visible = false;
   const card = $('card').getBoundingClientRect();
-  const vertical = card.width > innerWidth * 0.74 || (innerHeight > innerWidth && innerWidth <= 960);
+  const vertical = innerHeight > 530 && (card.width > innerWidth * 0.74 || (innerHeight > innerWidth && innerWidth <= 960));
   const width = vertical ? innerWidth : innerWidth - card.right;
   const height = vertical ? Math.max(110, card.top) : innerHeight;
+  const compact = height < 535 || width < 415, small = width < 280 || height < 245;
+  showcase.hidden = false;
+  showcase.classList.toggle('stack', vertical);
+  showcase.classList.toggle('compact', compact);
+  showcase.classList.toggle('small', small);
+  showcase.classList.toggle('tiny', height < 184 || width < 178);
+  const left = vertical ? 0 : card.right;
+  const bounds = [left, width, height].join(',');
+  if (showcase.dataset.bounds !== bounds) {
+    showcase.dataset.bounds = bounds;
+    Object.assign(showcase.style, { top: '0', left: left + 'px', width: width + 'px', height: height + 'px' });
+  }
   const fov = 43;
-  const d = Math.max(car.sp.L * 0.95, Math.max(car.sp.L * 1.28 / width, car.height * 1.85 / height) *
+  const foot = $('selection').hidden || height < 184 ? 0 : compact ? 54 : 75;
+  const usable = Math.max(90, height - foot);
+  const d = Math.max(car.sp.L * 0.95, Math.max(car.sp.L * 1.3 / width, (car.height * 1.27 + car.sp.L * 0.29) / usable) *
     innerHeight / (2 * Math.tan(fov * Math.PI / 360)));
-  const yaw = car.yaw + 0.72;
+  const yaw = car.yaw + previewAngle;
   camera.fov = fov;
-  camera.setViewOffset(innerWidth, innerHeight, vertical ? 0 : -card.right / 2, vertical ? (innerHeight - height) / 2 : -innerHeight * 0.032, innerWidth, innerHeight);
+  camera.setViewOffset(innerWidth, innerHeight, -left / 2, (innerHeight - height) / 2 + foot * 0.32, innerWidth, innerHeight);
   camera.position.set(car.x - Math.sin(yaw) * d, car.y + car.height * 0.51 + d * 0.22, car.z - Math.cos(yaw) * d);
   camera.lookAt(car.x, car.y + car.height * 0.47, car.z);
   sky.position.copy(camera.position);
