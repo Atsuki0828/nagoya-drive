@@ -94,3 +94,18 @@ test('TCSが強い駆動力を絞り、ABSが雨天のロックを抑える', ()
   run(c, 0.2, { down: true }, true);
   assert.ok(c.absOn && !c.tcsOn);
 });
+
+test('全モデルでタイヤ接地、寸法、発光部品と有限な座標・法線を確認', async () => {
+  const { buildCar } = await import('../js/carmodel.js');
+  for (const type of Object.keys(SPECS)) for (const hi of [false, true]) {
+    const { geos, wheels, sp, detach } = buildCar(type, hi);
+    assert.ok(geos.head && geos.tail && geos.ambL && geos.ambR && geos.glass && geos.plate);
+    assert.equal(wheels.length, 4);
+    assert.ok(wheels.every(w => w.y === w.r && Math.abs(w.z) < sp.L / 2));
+    for (const g of Object.values({ ...geos, ...detach }).filter(Boolean)) {
+      g.computeBoundingBox();
+      assert.ok(g.boundingBox.min.z >= -sp.L / 2 - 0.1 && g.boundingBox.max.z <= sp.L / 2 + 0.1, type);
+      for (const attr of Object.values(g.attributes)) assert.ok(attr.array.every(Number.isFinite));
+    }
+  }
+});

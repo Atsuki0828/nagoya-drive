@@ -7,16 +7,32 @@ import { driveStep } from './dynamics.js';
 import { clamp } from './util.js';
 
 const G = 9.81;
+// ナンバーはゲーム用の架空のもの。ノードでの物理テストでは描画を省く。
+function plateMap() {
+  if (typeof document === 'undefined') return null;
+  const canvas = document.createElement('canvas');
+  canvas.width = 256; canvas.height = 128;
+  const g = canvas.getContext('2d');
+  g.fillStyle = '#f7f7f0'; g.fillRect(0, 0, 256, 128);
+  g.strokeStyle = '#b4b9b6'; g.lineWidth = 6; g.strokeRect(2, 2, 252, 124);
+  g.fillStyle = '#154236'; g.textAlign = 'center';
+  g.font = 'bold 28px sans-serif'; g.fillText('名古屋  330', 128, 38);
+  g.font = 'bold 30px sans-serif'; g.fillText('な', 29, 90);
+  g.font = 'bold 67px sans-serif'; g.fillText('08-28', 145, 108);
+  const map = new THREE.CanvasTexture(canvas); map.colorSpace = THREE.SRGBColorSpace;
+  return map;
+}
+
 // 共通マテリアル
 export function carMaterials() {
   return {
-    glass: new THREE.MeshPhysicalMaterial({ color: 0x0c1218, metalness: 0.2, roughness: 0.04, transparent: true, opacity: 0.62, clearcoat: 1, envMapIntensity: 1.6 }),
+    glass: new THREE.MeshPhysicalMaterial({ color: 0x0c1218, metalness: 0.2, roughness: 0.04, transparent: true, opacity: 0.75, clearcoat: 1, envMapIntensity: 1.6 }),
     glassOpaque: new THREE.MeshStandardMaterial({ color: 0x0b1117, metalness: 0.9, roughness: 0.06 }),
     shattered: new THREE.MeshStandardMaterial({ color: 0xc8d2da, metalness: 0.1, roughness: 0.55, transparent: true, opacity: 0.82 }),
     trim: new THREE.MeshStandardMaterial({ color: 0x0d0d0e, roughness: 0.45, metalness: 0.2 }),
     dark: new THREE.MeshStandardMaterial({ color: 0x121212, roughness: 0.85 }),
     grille: new THREE.MeshStandardMaterial({ color: 0x15171a, roughness: 0.35, metalness: 0.6 }),
-    plate: new THREE.MeshStandardMaterial({ color: 0xf1f0e6, roughness: 0.5, emissive: 0xffffff, emissiveIntensity: 0 }),
+    plate: new THREE.MeshStandardMaterial({ map: plateMap(), color: 0xf1f0e6, roughness: 0.5, emissive: 0xffffff, emissiveIntensity: 0 }),
     tire: new THREE.MeshStandardMaterial({ color: 0x161616, roughness: 0.92 }),
     rim: new THREE.MeshStandardMaterial({ color: 0xb9bdc3, metalness: 0.9, roughness: 0.28 }),
     interior: new THREE.MeshStandardMaterial({ color: 0x1d1e20, roughness: 0.9 }),
@@ -91,24 +107,26 @@ export class PlayerCar {
       const t = new THREE.Mesh(wg.tire, M2.tire), r = new THREE.Mesh(wg.rim, M2.rim);
       t.castShadow = true; r.castShadow = true;
       if (w.side < 0) { t.rotation.y = Math.PI; r.rotation.y = Math.PI; }
-      spin.add(t, r); this.group.add(pivot);
+      const disc = new THREE.Mesh(new THREE.CylinderGeometry(w.r * 0.6, w.r * 0.6, this.sp.tw * 0.53, 24), M2.grille);
+      disc.rotation.z = Math.PI / 2;
+      spin.add(t, r, disc); this.group.add(pivot);
       return { ...w, pivot, spin, toe: 0, camber: 0, on: true };
     });
     // 室内
     this.interior = new THREE.Group();
-    const sp = this.sp, belt = (sp.zones.ws[0]), I = M2.interior;
+    const sp = this.sp, I = M2.interior;
     const ib = (w, h, d, x, y, z, m = I, rx = 0) => { const me = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); me.position.set(x, y, z); me.rotation.x = rx; this.interior.add(me); return me; };
-    const zDash = sp.zones.ws[0] - 0.12, yBelt = 0.25 + sp.clear + (sp.cab ? 0.8 : 0.55);
+    const zDash = sp.zones.ws[0] - 0.12, yBelt = sp.cab ? 1.2 : type === 'bus' ? 1.32 : Math.min(1.06, sp.belt[2][1]);
     this.seatY = yBelt - 0.05;
     ib(sp.W - 0.2, 0.22, 0.5, 0, yBelt - 0.02, zDash, I, -0.08);
-    for (const sx of [-1, 1]) { ib(0.5, 0.12, 0.5, sx * 0.38 - (sx < 0 ? 0 : 0), yBelt - 0.42, zDash - 0.85, M2.seat); ib(0.5, 0.65, 0.12, sx * 0.38, yBelt - 0.08, zDash - 1.12, M2.seat, -0.15); }
+    for (const sx of [-1, 1]) { ib(0.5, 0.12, 0.5, sx * 0.38, yBelt - 0.42, zDash - 0.85, M2.seat); ib(0.5, 0.65, 0.12, sx * 0.38, yBelt - 0.08, zDash - 1.12, M2.seat, -0.15); }
     if (sp.L > 4) ib(sp.W - 0.3, 0.6, 0.15, 0, yBelt - 0.12, zDash - 1.95, M2.seat, -0.12);
     this.steerWheel = new THREE.Mesh(new THREE.TorusGeometry(0.18, 0.024, 8, 28), I);
     this.steerWheel.position.set(-0.38, yBelt + 0.0, zDash - 0.32); this.steerWheel.rotation.x = -0.5;
     const sp2 = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.035, 0.02), I); this.steerWheel.add(sp2);
     this.interior.add(this.steerWheel);
     this.group.add(this.interior);
-    this.eye = new THREE.Vector3(-0.38, yBelt + 0.42, zDash - 0.95);
+    this.eye = new THREE.Vector3(-0.38, yBelt + (type === 'sports' ? 0.21 : type === 'bus' ? 0.68 : sp.cab ? 0.53 : type === 'sedan' || type === 'police' ? 0.28 : 0.43), zDash - 0.85);
     // 状態
     this.dmg = { front: 0, rear: 0, left: 0, right: 0, engine: 1, total: 0 };
     this.lightsBroken = { head: false, tail: false };
