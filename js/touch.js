@@ -70,6 +70,34 @@ body.touch #tBtns button { min-height:41px; }
   #tBrake,#tShift,#bDoorBtn { right:calc(env(safe-area-inset-right) + 94px); }
   #tGas { width:62px; }
 }
+#tc .pedal {
+  --level:0%; --ink:#59ecc1;
+  background:linear-gradient(0deg, color-mix(in srgb, var(--ink) 44%, transparent) var(--level), transparent var(--level)),#081321a8;
+  border:1px solid #d4e6ff66; overflow:hidden; color:white;
+  text-shadow:0 1px 3px #00121d; box-shadow:inset 0 1px 0 #ffffff17,0 6px 12px #0002;
+}
+#tc #tBrake { --ink:#ff6956; }
+#tc .pedal.down { border-color:var(--ink); }
+#tc .pedal::before,#tc .pedal::after { content:''; position:absolute; left:26%; right:26%; height:18%; opacity:.45;
+  background:repeating-linear-gradient(0deg,#c9d8e3 0 2px,transparent 2px 7px); }
+#tc .pedal::before { top:12%; }
+#tc .pedal::after { bottom:12%; }
+#tSteer .wheel { background:#0a1b273d; box-shadow:0 0 0 1px #13212faa,inset 0 0 0 2px #122333aa; border-color:#cdd9e188; }
+#tSteer .wheel i { position:absolute; top:-10px; left:calc(50% - 4px); width:8px; height:12px; background:var(--aoi); border-radius:2px; }
+#tc #tBtns button,#tc #tHand { background:#0c1a28cb; border:1px solid #d7e8ff40; color:#ecf8ff; }
+#tc #tBtns button.active { color:var(--aoi); background:#123e3be6; border-color:var(--aoi); }
+#tc #tHand { position:absolute; left:calc(env(safe-area-inset-left) + 32px); bottom:calc(42px + min(30vh,170px));
+  width:min(29vh,160px); height:40px; font-size:12px; border-radius:12px; font-weight:700; }
+#tc #tHand.down { background:#ad4038; border-color:#ff9d8e; }
+#tSteer .hint { display:none; }
+@media(orientation:portrait) {
+  #tc #tHand { left:5vw; width:34vw; bottom:calc(34vw + 34px + env(safe-area-inset-bottom)); }
+  #tc #bDoorBtn { width:20vw; font-size:11px; }
+}
+@media(max-height:390px) and (orientation:landscape) {
+  #tc #tHand { height:36px; bottom:calc(32px + 30vh); }
+}
+
 `;
 
 export function setupTouch(keys, press, getS) {
@@ -77,32 +105,67 @@ export function setupTouch(keys, press, getS) {
   document.body.classList.add('touch'); if (IS_PHONE) document.body.classList.add('phone');
   const st = document.createElement('style'); st.textContent = CSS; document.head.appendChild(st);
   const tc = document.createElement('div'); tc.id = 'tc';
-  tc.innerHTML = `<div id="tSteer" class="pad"><div class="hint">左右にスライドでハンドル</div><div class="wheel"></div></div>
+  tc.innerHTML = `<div id="tSteer" class="pad"><div class="wheel"><i></i></div></div>
+    <button id="tHand" class="pad" aria-label="サイドブレーキ">サイド</button>
     <div id="tBrake" class="pad pedal">ブレーキ</div><div id="tGas" class="pad pedal">アクセル</div>
     <div id="tShift" class="pad" hidden><button data-k="KeyZ" aria-label="シフトダウン">−</button><button data-k="KeyX" aria-label="シフトアップ">＋</button></div>
-    <div id="tBtns"><button data-k="KeyQ">◀</button><button data-k="KeyH">⚠</button><button data-k="KeyE">▶</button><button data-k="KeyC">視点</button><button data-k="KeyM">地図</button><button data-k="KeyR">修理</button><button data-k="Escape">≡</button></div>`;
+    <div id="tBtns"><button data-k="KeyQ" aria-label="左ウインカー">◀</button><button data-k="KeyH" aria-label="ハザード">⚠</button><button data-k="KeyE" aria-label="右ウインカー">▶</button><button data-k="KeyC">視点</button><button data-k="KeyM">地図</button><button data-k="KeyR">修理</button><button data-k="Escape" aria-label="メニュー">≡</button></div>`;
   document.body.appendChild(tc);
   const door = document.getElementById('bDoorBtn'); if (door) { tc.appendChild(door); door.onclick = () => press('KeyO'); }
-  // ハンドル（触れた位置からの横移動量）
-  const pad = document.getElementById('tSteer'), wheel = pad.querySelector('.wheel');
-  let sid = null, x0 = 0;
-  const range = () => Math.min(innerWidth * 0.16, 130);
-  pad.addEventListener('pointerdown', (e) => { sid = e.pointerId; x0 = e.clientX; pad.setPointerCapture(sid); keys.steer = 0; e.preventDefault(); });
-  pad.addEventListener('pointermove', (e) => { if (e.pointerId !== sid) return; const v = Math.max(-1, Math.min(1, (e.clientX - x0) / range())); keys.steer = -v; wheel.style.transform = `rotate(${v * 120}deg)`; });
-  const end = (e) => { if (e.pointerId !== sid) return; sid = null; delete keys.steer; wheel.style.transform = ''; };
-  pad.addEventListener('pointerup', end); pad.addEventListener('pointercancel', end); pad.addEventListener('lostpointercapture', end);
-  // ペダル
-  for (const [id, k] of [['tGas', 'up'], ['tBrake', 'down']]) {
+  // 同時タッチでも入力ごとに1本の指を追い、キャンセル時に踏みっぱなしにしない。
+  const reset = [];
+  function track(id, set, clear) {
     const el = document.getElementById(id);
-    el.addEventListener('pointerdown', (e) => { el.setPointerCapture(e.pointerId); keys[k] = true; el.classList.add('down'); e.preventDefault(); });
-    const up = () => { keys[k] = false; el.classList.remove('down'); };
-    el.addEventListener('pointerup', up); el.addEventListener('pointercancel', up); el.addEventListener('lostpointercapture', up);
-    addEventListener('blur', up);
+    let active = null, bounds, start;
+    const release = () => {
+      if (active == null) return;
+      active = null;
+      el.classList.remove('down');
+      clear(el);
+    };
+    reset.push(release);
+    el.addEventListener('pointerdown', e => {
+      if (active != null) return;
+      active = e.pointerId; bounds = el.getBoundingClientRect(); start = e.clientX;
+      el.setPointerCapture(active); el.classList.add('down');
+      set(e, el, bounds, start); e.preventDefault();
+    });
+    el.addEventListener('pointermove', e => {
+      if (active === e.pointerId) set(e, el, bounds, start);
+    });
+    for (const event of ['pointerup', 'pointercancel', 'lostpointercapture']) {
+      el.addEventListener(event, e => { if (active === e.pointerId) release(); });
+    }
   }
+  const wheel = tc.querySelector('.wheel');
+  track('tSteer', (e, el, bounds, start) => {
+    const delta = (e.clientX - start) / Math.min(innerWidth * 0.16, 130);
+    const v = Math.sign(delta) * Math.min(1, Math.max(0, (Math.abs(delta) - 0.035) / 0.965));
+    keys.steer = -v; wheel.style.transform = `rotate(${v * 120}deg)`;
+  }, () => { delete keys.steer; wheel.style.transform = ''; });
+  track('tHand', () => { keys.space = true; }, () => { keys.space = false; });
+  for (const [id, key] of [['tGas', 'up'], ['tBrake', 'down']]) {
+    track(id, (e, el, rect) => {
+      const pressure = Math.min(1, Math.max(0, (rect.bottom - e.clientY) / rect.height * 1.16 + 0.06));
+      keys[key] = pressure;
+      el.style.setProperty('--level', Math.round(pressure * 100) + '%');
+    }, el => { keys[key] = false; el.style.removeProperty('--level'); });
+  }
+  const releaseAll = () => reset.forEach(fn => fn());
+  addEventListener('blur', releaseAll);
+  document.addEventListener('visibilitychange', () => { if (document.hidden) releaseAll(); });
   tc.querySelectorAll('button[data-k]').forEach((b) => { b.addEventListener('click', (e) => { e.preventDefault(); press(b.dataset.k); }); });
   // 表示の切り替え
   const shift = document.getElementById('tShift');
-  const loop = () => { const S = getS(); shift.hidden = !S.manual; const on = S.started && !S.menu && !S.bigmap; tc.classList.toggle('on', on); document.body.classList.toggle('driving', on); requestAnimationFrame(loop); };
+  const signals = ['KeyQ', 'KeyH', 'KeyE'].map(code => tc.querySelector(`[data-k="${code}"]`));
+  const loop = () => {
+    const S = getS(), on = S.started && !S.menu && !S.bigmap;
+    if (!on && tc.classList.contains('on')) releaseAll();
+    shift.hidden = !S.manual;
+    signals.forEach((el,i) => el.classList.toggle('active', S.blink === ['L', 'H', 'R'][i]));
+    tc.classList.toggle('on', on); document.body.classList.toggle('driving', on);
+    requestAnimationFrame(loop);
+  };
   loop();
   // 画面のスクロール・ズームを防ぐ
   document.addEventListener('touchmove', (e) => { if (!e.target.closest('#card, #bmbox, #busres')) e.preventDefault(); }, { passive: false });

@@ -150,7 +150,7 @@ async function init() {
   buildTuneUI();
   status(goLabel()); $('go').disabled = false;
   loop();
-  setupTouch(keys, (code) => window.dispatchEvent(new KeyboardEvent('keydown', { code })), () => { S.manual = player.perf.trans === 'MT'; return S; });
+  setupTouch(keys, (code) => window.dispatchEvent(new KeyboardEvent('keydown', { code })), () => { S.manual = player.perf.trans === 'MT'; S.blink = player.blink; return S; });
   window.__nd = { THREE, scene, bus, startBus, stopBus, chunks, ll, resetToRoad, world, renderer, traffic, player, S, camera, applyEnvironment, M, rules: R2, snapCam: () => { camInit = false; } };
 }
 function refreshStaticGlow() { const c = sGlow.geometry.attributes.color; world.glow.forEach((e, i) => c.setXYZ(i, e.c[0], e.c[1], e.c[2])); c.needsUpdate = true; }
