@@ -24,7 +24,12 @@ function gearbox(car, input, dt, speed) {
       shift(reverse ? 1 : -1, 0.14);
       car.revHold = 0;
     }
-    if (!car.shiftT && car.gear > 0) {
+    if (p.cvt && car.gear>0) {
+      const target=1450+4550*throttle**1.65;
+      const rpm=speed*30/(Math.PI*car.sp.wr)*p.final*p.gearScale;
+      car.cvtRatio=follow(car.cvtRatio??p.cvt[1],clamp(target/Math.max(1,rpm),...p.cvt),6,dt);
+      car.gear=1;
+    } else if (!car.shiftT && car.gear > 0) {
       const rpm = speed * 30 / (Math.PI * car.sp.wr);
       const target = p.redline * (0.46 + throttle * 0.47);
       if (car.gear < p.gears.length && rpm * car.ratio() > target) shift(car.gear + 1, 0.29);
@@ -55,8 +60,10 @@ function powertrain(car, u, dt) {
   if (!ratio) return 0;
   const clutch = clamp(1 - car.shiftT / 0.22, 0, 1);
   const torque = coupled < p.redline ? car.engineTorque(car.rpm) * gas * car.dmg.engine : 0;
+  // 電池残量・温度による制限は含めず、低速域の補助力をトルクと出力の両方で制限する。
+  const assist=p.motorW ? Math.min(p.motorNm,p.motorW/Math.max(1,coupled*Math.PI/30))*gas*clamp(1-speed/24,0,1) : 0;
   const drag = 0.095 * p.torque * (1 - gas) * clamp((coupled - idle) / (p.redline - idle), 0, 1);
-  let force = (dir * torque - Math.sign(u) * drag) * ratio * 0.88 * clutch / car.sp.wr;
+  let force = (dir * (torque+assist) - Math.sign(u) * drag) * ratio * 0.88 * clutch / car.sp.wr;
   if (p.trans === 'AT' && !car.brake && gas < 0.03) {
     force += dir * p.mass * 0.68 * clamp(1 - dir * u / 1.85, 0, 1);
   }

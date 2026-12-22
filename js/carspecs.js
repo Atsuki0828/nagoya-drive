@@ -31,6 +31,15 @@ export const SPECS = {
     lamps: { head: [0.4, 0.45, 0.82, 0.95], tail: [0.2, 0.74, 0.95, 1.5], ambF: [0.22, 0.84, 0.74, 0.8], ambR: [0.2, 0.86, 0.8, 0.94], grille: [0.18, 0.45, 0.5, 0.8], plateF: [0.4, 0.52], plateR: [0.66, 0.82], bumperF: 0.6, bumperR: 0.66 },
     perf: { mass: 1650, torque: 200, peakRpm: 4400, redline: 6200, idle: 700, gears: [3.3, 1.9, 1.3, 1.0, 0.77, 0.63], final: 4.4, drive: 'FF', brake: 13000, grip: 0.95, steer: 34, down: 0, turbo: 0, weightF: 0.58, cd: 0.33 },
   },
+  crosstrek: {
+    label:'クロストレック Limited 2.0 AWD', L:4.480,W:1.800,wb:2.670,fo:.945,wr:.35235,tw:.225,clear:.20,
+    top:[[-2.19,1.002],[-2.10,1.048],[-1.98,1.092],[-1.65,1.478],[-1.45,1.507],[-1.05,1.546],[-.46,1.575],[.14,1.561],[.38,1.529],[.49,1.493],[1.12,.998],[1.35,.981],[1.75,.95],[2.03,.91],[2.18,.868]],
+    belt:[[-2.19,.943],[-1.65,1.032],[-.87,.993],[.34,.955],[1.12,.939],[1.69,.918],[2.18,.813]],
+    zones:{rw:[-1.98,-1.65],ws:[.49,1.12]}, 
+    perf:{mass:1610,torque:188,peakRpm:4000,redline:6500,idle:750,
+      gears:[3.552,2.201,1.473,1.228,1.024,.852,.681],final:3.7,reverse:3.688,
+      cvt:[.512,3.600],motorNm:65,motorW:10000,drive:'AWD',brake:13800,grip:.97,steer:30.7,down:0,turbo:0,weightF:.59,cd:.34},
+  },
   suv: {
     label: 'SUV（AWD 2.5）', L: 4.6, W: 1.86, wb: 2.69, fo: 0.95, wr: 0.36, tw: 0.235, clear: 0.21,
     top: [[-2.3, 0.98], [-2.28, 1.42], [-2.1, 1.62], [-1.5, 1.68], [0.35, 1.69], [0.72, 1.6], [1.4, 1.12], [1.95, 1.02], [2.25, 0.92], [2.3, 0.74]],
@@ -85,7 +94,7 @@ export const SPECS = {
   },
 };
 SPECS.police = { ...SPECS.sedan, label: 'パトカー', deco: 'lightbar', perf: { ...SPECS.sedan.perf, torque: 300 } };
-export const PLAYER_TYPES = ['sedan', 'kei', 'van', 'suv', 'sports', 'taxi', 'truck'];
+export const PLAYER_TYPES = ['sedan', 'crosstrek', 'kei', 'van', 'suv', 'sports', 'taxi', 'truck'];
 
 // チューニング項目
 export const TUNE = [

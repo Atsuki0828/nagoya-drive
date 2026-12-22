@@ -60,6 +60,7 @@ function dialMap(redline = 0, reuse = null) {
 export function carMaterials() {
   const plate = plateMap();
   return {
+    badge:new THREE.MeshStandardMaterial({color:0x07377e,metalness:.35,roughness:.19}),
     glass: new THREE.MeshPhysicalMaterial({ color: 0x0c1218, metalness: 0.2, roughness: 0.04, transparent: true, opacity: 0.75, clearcoat: 1, envMapIntensity: 1.6 }),
     mirror: new THREE.MeshStandardMaterial({ color: 0x94b0be, roughness: 0.14, metalness: 0.86, envMapIntensity: 1.25 }),
     glassOpaque: new THREE.MeshStandardMaterial({ color: 0x0b1117, metalness: 0.9, roughness: 0.06 }),
@@ -133,6 +134,8 @@ export class PlayerCar {
     this.meshes = [];
     const reg = (me) => { if (me) this.meshes.push(me); return me; };
     reg(add(car.geos.paint, this.paint));
+    if(car.geos.silver) reg(add(car.geos.silver,M2.rim));
+    if(car.geos.badge) reg(add(car.geos.badge,M2.badge));
     this.glass = {};
     if (car.geos.glass) { const gl = splitGlass(car.geos.glass, this.sp); for (const k in gl) this.glass[k] = reg(add(gl[k], M2.glass, false)); }
     for (const [k, m] of [['trim', M2.trim], ['grille', M2.grille], ['plate', M2.plate], ['dark', M2.dark], ['head', this.headMat], ['reverse', this.reverseMat], ['tail', this.tailMat], ['ambL', this.ambLMat], ['ambR', this.ambRMat]]) reg(add(car.geos[k], m, k === 'dark' || k === 'trim'));
@@ -144,7 +147,7 @@ export class PlayerCar {
       this.parts[k] = { mesh: reg(add(geo, mat)), on: true };
     }
     // ホイール
-    const wg = wheelGeo(this.sp.wr, this.sp.tw, true);
+    const wg = wheelGeo(this.sp.wr, this.sp.tw, true, type==="crosstrek");
     this.wheels = car.wheels.map((w) => {
       const pivot = new THREE.Group(); pivot.position.set(w.x, w.y, w.z);
       const spin = new THREE.Group(); pivot.add(spin);
@@ -205,8 +208,10 @@ export class PlayerCar {
     const crown = new THREE.Mesh(new THREE.BoxGeometry(0.016, 0.045, 0.048), M2.needle);
     crown.position.y = 0.18; this.steerWheel.add(crown);
     this.interior.add(this.steerWheel);
+    // 専用外板の幅に内張りを収める
+    if(type==='crosstrek') this.interior.scale.x=.899;
     this.group.add(this.interior);
-    this.eye = new THREE.Vector3(-0.38, yBelt + (type === 'sports' ? 0.235 : type === 'bus' ? 0.68 : sp.cab ? 0.53 : type === 'sedan' || type === 'police' ? 0.28 : 0.43), zDash - 0.85);
+    this.eye = new THREE.Vector3(-0.38, yBelt + (type === 'sports' ? 0.235 : type === 'bus' ? 0.68 : sp.cab ? 0.53 : type === 'sedan' || type === 'police' || type === 'crosstrek' ? 0.28 : 0.43), zDash - 0.85);
     // 状態
     this.dmg = { front: 0, rear: 0, left: 0, right: 0, engine: 1, total: 0 };
     this.lightsBroken = { head: false, tail: false };
@@ -216,7 +221,7 @@ export class PlayerCar {
     this.Iz = this.perf.mass * (sp.L * sp.L + sp.W * sp.W) / 12;
   }
   place(x, z, yaw, y = 0) {
-    Object.assign(this, { x, z, y, yaw, vx: 0, vz: 0, r: 0, vy: 0, gear: 1, rpm: this.perf.idle, throttle: 0, brakeInput: 0, brake: false, steer: 0, blink: null, ax: 0, ay: 0, slope: 0, rollV: 0, pitchV: 0, rollRate: 0, pitchRate: 0, onRoad: true, revHold: 0, blockReverse: false, shiftT: 0, spin: false, airborne: false, tcsOn: false, absOn: false, slipAngle: 0 });
+    Object.assign(this, { x, z, y, yaw, vx: 0, vz: 0, r: 0, vy: 0, gear: 1, cvtRatio:this.perf.cvt?.[1], rpm: this.perf.idle, throttle: 0, brakeInput: 0, brake: false, steer: 0, blink: null, ax: 0, ay: 0, slope: 0, rollV: 0, pitchV: 0, rollRate: 0, pitchRate: 0, onRoad: true, revHold: 0, blockReverse: false, shiftT: 0, spin: false, airborne: false, tcsOn: false, absOn: false, slipAngle: 0 });
     this.group.position.set(x, y, z);
     this.group.rotation.set(0, yaw, 0);
     this.body.rotation.set(0, 0, 0);
@@ -230,13 +235,19 @@ export class PlayerCar {
   engineTorque(rpm) {
     const p = this.perf, x = rpm / p.peakRpm;
     let s = x < 1 ? 0.6 + 0.4 * Math.sin(Math.min(1, x) * Math.PI / 2) : Math.max(0.5, 1 - 0.45 * Math.pow((x - 1) / Math.max(0.2, p.redline / p.peakRpm - 1), 1.4));
+    // FB20の最大トルク点と最高出力点を結ぶ近似曲線。
+    if (p.cvt && x>1) {
+      const atPeakPower=107000*60/(2*Math.PI*6000*188);
+      s=x<=1.5 ? 1-(1-atPeakPower)*(x-1)*2 : atPeakPower*(1.5/x)**2;
+    }
     const boost = p.turbo * 0.32 * clamp((rpm - 1400) / 1600, 0, 1);
     return p.torque * s * (1 + boost) / (1 + p.turbo * 0.32);
   }
   ratio(g = this.gear) {
     const p = this.perf;
+    if(g>0 && p.cvt && p.trans==='AT') return (this.cvtRatio??p.cvt[1])*p.gearScale*p.final;
     if (g > 0) return p.gears[Math.min(g, p.gears.length) - 1] * p.gearScale * p.final;
-    if (g < 0) return 3.3 * p.gearScale * p.final;
+    if (g < 0) return (p.reverse??3.3) * p.gearScale * p.final;
     return 0;
   }
   maxPowerPS() {

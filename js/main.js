@@ -26,7 +26,8 @@ renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 cfg.aniso = Math.min(8, renderer.capabilities.getMaxAnisotropy());
 
-const S = { mode: 'free', wantMode: 'free', route: 0, tod: 16, tspeed: 1, weather: 'clear', density: 120, quality: 'high', rules: true, cam: 0, muted: false, started: false, menu: true, type: 'sedan', color: 0xe9e8e3 };
+const limited = new URLSearchParams(location.search).get('car') === 'crosstrek';
+const S = { mode: 'free', wantMode: 'free', route: 0, tod: 16, tspeed: 1, weather: 'clear', density: 120, quality: 'high', rules: true, cam: 0, muted: false, started: false, menu: true, type: limited?'crosstrek':'sedan', color: limited?0x829eab:0xe9e8e3 };
 { const d = new Date(); S.tod = d.getHours() + d.getMinutes() / 60; }
 if (IS_TOUCH) { S.quality = 'low'; S.density = IS_PHONE ? 50 : 80; }
 const scene = new THREE.Scene();
@@ -124,7 +125,7 @@ async function init() {
   fx = new FX(scene, glowTex);
   traffic = new Traffic(scene, mats);
   player = new PlayerCar(scene, mats, fx);
-  player.build(S.type);
+  player.build(S.type); player.paint.color.set(S.color);
   placeStart();
   // 低画質・夜間でも路面との接地が分かるように、車体直下に柔らかな影を置く。
   const mask = document.createElement('canvas'); mask.width = mask.height = 128;
@@ -384,10 +385,10 @@ function buildTuneUI() {
   const sel = $('cartype'); sel.innerHTML = '';
   for (const t of PLAYER_TYPES) { const o = document.createElement('option'); o.value = t; o.textContent = SPECS[t].label; sel.appendChild(o); }
   sel.value = S.type;
-  sel.onchange = () => { S.type = sel.value; const keep = { x: player.x, z: player.z, yaw: player.yaw, y: player.y }; player.build(S.type); player.paint.color.set(S.color); player.place(keep.x, keep.z, keep.yaw, keep.y); fx.clearDebris(); renderTune(); };
+  sel.onchange = () => { S.type = sel.value; if(S.type==='crosstrek') $('swatches').lastElementChild.click(); const keep = { x: player.x, z: player.z, yaw: player.yaw, y: player.y }; player.build(S.type); player.paint.color.set(S.color); player.place(keep.x, keep.z, keep.yaw, keep.y); fx.clearDebris(); renderTune(); };
   const sw = $('swatches'); sw.innerHTML = '';
-  for (const c of [0xe9e8e3, 0x111214, 0xb9bdc1, 0x8e1b1b, 0x1d3f8a, 0x2f5f3a, 0xe2b52a, 0x6a6e74, 0xd96a1e]) {
-    const b = document.createElement('button'); b.style.background = '#' + c.toString(16).padStart(6, '0'); b.setAttribute('aria-label', ['白', '黒', 'シルバー', '赤', '青', '緑', '黄', 'グレー', 'オレンジ'][sw.childElementCount]);
+  for (const c of [0xe9e8e3, 0x111214, 0xb9bdc1, 0x8e1b1b, 0x1d3f8a, 0x2f5f3a, 0xe2b52a, 0x6a6e74, 0xd96a1e, 0x829eab]) {
+    const b = document.createElement('button'); b.style.background = '#' + c.toString(16).padStart(6, '0'); b.setAttribute('aria-label', ['白', '黒', 'シルバー', '赤', '青', '緑', '黄', 'グレー', 'オレンジ','青灰色'][sw.childElementCount]);
     b.setAttribute('aria-pressed', String(c === S.color));
     b.onclick = () => {
       S.color = c; player.paint.color.set(c);
@@ -1090,7 +1091,7 @@ function hud(info, lamps) {
   $('bar').firstElementChild.classList.toggle('red', player.rpm > p.redline * 0.9);
   $('rpm').textContent = Math.round(player.rpm / 100) * 100 + ' rpm';
   $('bL').classList.toggle('on', lamps.onL); $('bR').classList.toggle('on', lamps.onR);
-  $('gear').textContent = player.gear < 0 ? 'R' : player.gear === 0 ? 'N' : (p.trans === 'AT' ? 'D' : '') + player.gear;
+  $('gear').textContent = player.gear < 0 ? 'R' : player.gear === 0 ? 'N' : p.cvt && p.trans==='AT' ? 'D' : (p.trans === 'AT' ? 'D' : '') + player.gear;
   $('road').firstElementChild.textContent = R2.name || '—';
   $('assist').hidden = !(player.tcsOn || player.absOn || keys.space);
   $('assist').textContent = keys.space ? 'P' : player.absOn ? 'ABS' : 'TCS';

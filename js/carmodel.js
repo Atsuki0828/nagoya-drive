@@ -1,3 +1,4 @@
+import { crosstrek } from './crosstrek.js';
 // 高精細な手続き型車体（ロフト形状）と変形処理
 import * as THREE from 'three';
 import { SPECS } from './carspecs.js';
@@ -92,6 +93,7 @@ function classify(sp, cx, cy, cz, r, gh, side, z0, z1, w, yl, SN) {
 // 車体を生成 → { geos: {class: BufferGeometry}, detach: {bumperF, bumperR, mirrorL, mirrorR}, wheels: [...] }
 export function buildCar(type, hi = true) {
   const sp = SPECS[type];
+  if(type==='crosstrek') return crosstrek(sp,hi,mergeGeos);
   const samples = hi ? 68 : 22, SN = hi ? 7 : 3;
   const z1 = sp.L / 2, z0 = sp.cab ? sp.top[0][0] : -sp.L / 2;
   const st = [];
@@ -367,10 +369,10 @@ export function mergeGeos(list) {
 }
 
 // タイヤ+ホイール
-export function wheelGeo(r, w, hi = true) {
-  const seg = hi ? 28 : 12;
+export function wheelGeo(r, w, hi = true, limited = false) {
+  const seg = limited ? 56 : hi ? 28 : 12;
   const prof = [];
-  const rr = 0.045;
+  const rr = limited ? 0.026 : 0.045;
   const pts = [[r * 0.66, -w / 2], [r - rr, -w / 2], [r, -w / 2 + rr], [r, w / 2 - rr], [r - rr, w / 2], [r * 0.66, w / 2]];
   for (const [x, y] of pts) prof.push(new THREE.Vector2(x, y));
   const tire = new THREE.LatheGeometry(prof, seg); tire.rotateZ(Math.PI / 2);
@@ -383,7 +385,12 @@ export function wheelGeo(r, w, hi = true) {
     for (let i = 0; i < 5; i++) for (const side of [-1, 1]) {
       const spoke = new THREE.BoxGeometry(0.028, r * 0.56, r * 0.068);
       spoke.translate(w * 0.425, r * 0.38, 0);
-      spoke.rotateX(i * Math.PI * 0.4 + side * 0.105); parts.push(spoke);
+      spoke.rotateX(i * Math.PI * 0.4 + side * (limited ? .255 : .105)); parts.push(spoke);
+    }
+    if(limited) for(let i=0;i<5;i++){
+      const a=i*Math.PI*.4;
+      parts.push(new THREE.BoxGeometry(.023,.104,.042).translate(.091,.103,0).rotateX(a));
+      parts.push(new THREE.CylinderGeometry(.009,.009,.011,10).rotateZ(Math.PI/2).translate(.108,.041,0).rotateX(a));
     }
     const hub = new THREE.CylinderGeometry(r * 0.16, r * 0.16, w * 0.94, 16);
     hub.rotateZ(Math.PI / 2); parts.push(hub);
