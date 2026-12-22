@@ -11,7 +11,7 @@ import { BusMode, ROUTES, buildBusStopSigns } from './busmode.js';
 import { setupTouch, IS_TOUCH, IS_PHONE } from './touch.js';
 import { Traffic } from './traffic.js';
 import { PlayerCar, FX, carMaterials } from './vehicle.js';
-import { SPECS, PLAYER_TYPES, TUNE, defaultPerf } from './carspecs.js';
+import { SPECS, GARAGE, PLAYER_TYPES, TUNE, defaultPerf } from './carspecs.js';
 
 const $ = (id) => document.getElementById(id);
 const status = t => {
@@ -382,10 +382,32 @@ for (const tab of document.querySelectorAll('.tab')) {
   };
 }
 function buildTuneUI() {
-  const sel = $('cartype'); sel.innerHTML = '';
-  for (const t of PLAYER_TYPES) { const o = document.createElement('option'); o.value = t; o.textContent = SPECS[t].label; sel.appendChild(o); }
-  sel.value = S.type;
-  sel.onchange = () => { S.type = sel.value; if(S.type==='crosstrek') $('swatches').lastElementChild.click(); const keep = { x: player.x, z: player.z, yaw: player.yaw, y: player.y }; player.build(S.type); player.paint.color.set(S.color); player.place(keep.x, keep.z, keep.yaw, keep.y); fx.clearDebris(); renderTune(); };
+  const show = id => {
+    const g = GARAGE.find(x => x.id === id);
+    for (const b of $('garage').children) b.setAttribute('aria-selected', String(b.dataset.id === id));
+    const box = $('cars'); box.innerHTML = '';
+    for (const [kind, list] of [['real', g.real], ['custom', g.custom]]) for (const t of list) {
+      const b = document.createElement('button'), tag = document.createElement('i');
+      tag.textContent = kind === 'real' ? '実在車' : 'カスタム'; tag.className = kind;
+      b.append(tag, SPECS[t].label); b.setAttribute('aria-pressed', String(t === S.type));
+      b.onclick = () => pick(t); box.appendChild(b);
+    }
+    if (!g.real.length) { const n = document.createElement('small'); n.textContent = 'このタブの実在車はまだありません'; box.appendChild(n); }
+  };
+  const pick = type => {
+    S.type = type;
+    if (type === 'crosstrek') $('swatches').lastElementChild.click();
+    const keep = { x: player.x, z: player.z, yaw: player.yaw, y: player.y };
+    player.build(type); player.paint.color.set(S.color);
+    player.place(keep.x, keep.z, keep.yaw, keep.y); fx.clearDebris();
+    show(GARAGE.find(g => [...g.real, ...g.custom].includes(type)).id); renderTune();
+  };
+  $('garage').innerHTML = '';
+  for (const g of GARAGE) {
+    const b = document.createElement('button'); b.textContent = g.label; b.dataset.id = g.id; b.setAttribute('role', 'tab');
+    b.onclick = () => show(g.id); $('garage').appendChild(b);
+  }
+  show(GARAGE.find(g => [...g.real, ...g.custom].includes(S.type)).id);
   const sw = $('swatches'); sw.innerHTML = '';
   for (const c of [0xe9e8e3, 0x111214, 0xb9bdc1, 0x8e1b1b, 0x1d3f8a, 0x2f5f3a, 0xe2b52a, 0x6a6e74, 0xd96a1e, 0x829eab]) {
     const b = document.createElement('button'); b.style.background = '#' + c.toString(16).padStart(6, '0'); b.setAttribute('aria-label', ['白', '黒', 'シルバー', '赤', '青', '緑', '黄', 'グレー', 'オレンジ','青灰色'][sw.childElementCount]);
@@ -396,10 +418,7 @@ function buildTuneUI() {
     };
     sw.appendChild(b);
   }
-  const change = step => {
-    sel.selectedIndex = (sel.selectedIndex + step + PLAYER_TYPES.length) % PLAYER_TYPES.length;
-    sel.onchange();
-  };
+  const change = step => pick(PLAYER_TYPES[(PLAYER_TYPES.indexOf(S.type) + step + PLAYER_TYPES.length) % PLAYER_TYPES.length]);
   $('prevCar').onclick = () => change(-1);
   $('nextCar').onclick = () => change(1);
   $('tunereset').onclick = () => { player.perf = defaultPerf(S.type); player.Iz = player.perf.mass * (player.sp.L ** 2 + player.sp.W ** 2) / 12; renderTune(); toast('性能をデフォルトに戻しました', 'info'); };
@@ -409,6 +428,7 @@ function renderTune() {
   const box = $('tune'); box.innerHTML = '';
   const p = player.perf, d = defaultPerf(S.type);
   for (const t of TUNE) {
+    if (t.head) { const h = document.createElement('div'); h.className = 'thead'; h.textContent = t.head; box.appendChild(h); }
     const row = document.createElement('div'); row.className = 'trow';
     const lab = document.createElement('label'); lab.textContent = t.label; row.appendChild(lab);
     if (t.options) {
@@ -480,8 +500,10 @@ function initAudio() {
     const o1 = ctx.createOscillator(); o1.type = 'sawtooth'; const o2 = ctx.createOscillator(); o2.type = 'triangle';
     const g2 = ctx.createGain(); g2.gain.value = 0.6; o1.connect(lp); o2.connect(g2); g2.connect(lp); o1.start(); o2.start();
     const nb = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate), nd = nb.getChannelData(0); for (let i = 0; i < nd.length; i++) nd[i] = Math.random() * 2 - 1;
-    const mk = (type, f, q) => { const s = ctx.createBufferSource(); s.buffer = nb; s.loop = true; const fl = ctx.createBiquadFilter(); fl.type = type; fl.frequency.value = f; fl.Q.value = q; const g = ctx.createGain(); g.gain.value = 0; s.connect(fl); fl.connect(g); g.connect(master); s.start(); return g; };
-    audio = { ctx, master, eng, lp, o1, o2, nb, road: mk('bandpass', 420, 0.7), wind: mk('highpass', 1800, 0.5), rainN: mk('highpass', 3500, 0.3), skid: mk('bandpass', 1200, 4), rpm: 800, lastPhase: 0 };
+    const mk = (type, f, q) => { const s = ctx.createBufferSource(); s.buffer = nb; s.loop = true; const fl = ctx.createBiquadFilter(); fl.type = type; fl.frequency.value = f; fl.Q.value = q; const g = ctx.createGain(); g.gain.value = 0; s.connect(fl); fl.connect(g); g.connect(master); s.start(); g.filter = fl; return g; };
+    const o3 = ctx.createOscillator(); o3.type = 'sine'; const g3 = ctx.createGain(); g3.gain.value = 0.5; o3.connect(g3); g3.connect(lp); o3.start();
+    const o4 = ctx.createOscillator(); o4.type = 'sine'; const whistle = ctx.createGain(); whistle.gain.value = 0; o4.connect(whistle); whistle.connect(master); o4.start();
+    audio = { o3, o4, whistle, intake: mk('bandpass', 300, 1.2), ctx, master, eng, lp, o1, o2, nb, road: mk('bandpass', 420, 0.7), wind: mk('highpass', 1800, 0.5), rainN: mk('highpass', 3500, 0.3), skid: mk('bandpass', 1200, 4), rpm: 800, lastPhase: 0 };
     ctx.resume();
   } catch (e) { audio = null; }
 }
@@ -500,15 +522,23 @@ function tick(hi) {
 function updateAudio(dt) {
   if (!audio) return;
   const kmh = player.speed * 3.6, thr = player.throttle, t = audio.ctx.currentTime;
-  audio.rpm = player.rpm; const f = audio.rpm / 60 * 2;
-  audio.o1.frequency.setTargetAtTime(f, t, 0.03); audio.o2.frequency.setTargetAtTime(f * 0.5, t, 0.03);
-  audio.lp.frequency.setTargetAtTime(220 + audio.rpm * 0.18 + thr * 500, t, 0.05);
-  audio.eng.gain.setTargetAtTime((0.05 + thr * 0.07 + audio.rpm / 60000) * (player.dmg.engine < 0.5 ? 0.6 : 1), t, 0.08);
+  // 爆発の回数は気筒数で決まる。低い成分で気筒ごとの不ぞろいを、雑音で吸気音を作る。
+  const p = player.perf, load = thr * (player.brake ? 0 : 1), cut = player.shiftT > 0.05 ? 0.45 : 1;
+  audio.rpm = Math.max(player.rpm, 0); const f = audio.rpm / 120 * (p.cyl || 4);
+  audio.o1.frequency.setTargetAtTime(f, t, 0.025); audio.o2.frequency.setTargetAtTime(f * 0.5, t, 0.025); audio.o3.frequency.setTargetAtTime(audio.rpm / 120, t, 0.025);
+  audio.lp.frequency.setTargetAtTime(180 + audio.rpm * 0.16 + load * 700, t, 0.05);
+  audio.eng.gain.setTargetAtTime(audio.rpm < 60 ? 0 : (0.045 + load * 0.075 + audio.rpm / 70000) * cut * (player.dmg.engine < 0.5 ? 0.6 : 1), t, 0.05);
+  audio.intake.filter.frequency.setTargetAtTime(180 + f * 1.6, t, 0.05); audio.intake.gain.setTargetAtTime(load * audio.rpm / p.redline * 0.1 * cut, t, 0.06);
+  audio.o4.frequency.setTargetAtTime(2600 + audio.rpm * 1.1, t, 0.2); audio.whistle.gain.setTargetAtTime(p.turbo * load * clamp((audio.rpm - 1800) / 3000, 0, 1) * 0.006, t, 0.15);
   audio.road.gain.setTargetAtTime(Math.min(0.12, kmh * 0.0016) * (S.weather === 'rain' ? 1.8 : 1), t, 0.1);
   audio.wind.gain.setTargetAtTime(Math.max(0, kmh - 40) * 0.0006, t, 0.2);
   audio.rainN.gain.setTargetAtTime(S.weather === 'rain' ? 0.05 : 0, t, 0.5);
-  const skid = (Math.abs(player.slipAngle || 0) > 0.12 && kmh > 15) || (player.spin && kmh < 60) ? 0.09 : 0;
-  audio.skid.gain.setTargetAtTime(skid, t, 0.05);
+  // タイヤの鳴きは、実際に滑っている輪の強さと速さに合わせる。濡れた路面では鳴きにくい。
+  const slip = Math.max(0, ...player.wheels.map(w => w.sliding ? w.slip : 0));
+  audio.skid.filter.frequency.setTargetAtTime(820 + Math.min(700, slip * 45), t, 0.06);
+  audio.skid.gain.setTargetAtTime(Math.min(1, player.skid * 1.6) * (S.weather === 'rain' ? 0.05 : 0.15) * (player.onRoad ? 1 : 0.3), t, 0.04);
+  if (player.bump > 0.55) burst(Math.min(0.5, player.bump * 0.28), 90 + player.bump * 60, 0.16);
+  player.bump = 0;
   const ph = Math.floor(simTime * 2.7) % 2;
   if (player.blink && ph !== audio.lastPhase) tick(ph === 0);
   audio.lastPhase = ph;
@@ -911,7 +941,7 @@ function preview() {
   player.group.visible = !busView;
   if ($('selection').hidden !== (busView || S.started)) $('selection').hidden = busView || S.started;
   const car = busView ? previewBus : player;
-  car.interior.visible = false;
+  car.frame.visible = false;
   const card = $('card').getBoundingClientRect();
   const vertical = innerHeight > 530 && (card.width > innerWidth * 0.74 || (innerHeight > innerWidth && innerWidth <= 960));
   const width = vertical ? innerWidth : innerWidth - card.right;
@@ -945,7 +975,7 @@ function preview() {
 function updateCamera(dt) {
   if (S.menu) { preview(); return; }
   const driver = S.cam === 1, overhead = S.cam === 2;
-  player.interior.visible = driver;
+  player.frame.visible = driver; // 窓の柱は運転席からだけ見せる
   document.body.classList.toggle('cockpit', driver);
   if (!drag) camOrbit *= Math.exp(-4.6 * dt);
   const damp = rate => camInit ? 1 - Math.exp(-rate * dt) : 1;
@@ -974,7 +1004,9 @@ function updateCamera(dt) {
   const dist = overhead ? 40 : player.sp.L * 1.28 + 0.7 + motion * followSpeed * 0.033 + narrow * 1.28;
   const hgt = overhead ? 55 : player.height + 1.37 + narrow * 0.78 + (player.sp.L > 8 ? 1.2 : 0);
   const slope = overhead ? 0 : Math.sin(player.slope) * Math.cos(camOrbit);
-  camera.position.set(player.x - Math.sin(yaw) * dist, followHeight + hgt - slope * dist, player.z - Math.cos(yaw) * dist);
+  // 路面の突き上げを少しだけカメラにも伝える
+  const shake = overhead ? 0 : motion * clamp(player.heaveV * 0.03, -0.05, 0.05);
+  camera.position.set(player.x - Math.sin(yaw) * dist, followHeight + hgt + shake - slope * dist, player.z - Math.cos(yaw) * dist);
   const lead = motion * clamp(player.r * 0.21, -0.13, 0.13);
   const look = yaw + lead * Math.cos(camOrbit);
   camera.lookAt(player.x + Math.sin(look) * 5, player.y + (overhead ? 0 : 0.94 - narrow * 0.59 + slope * 5), player.z + Math.cos(look) * 5);
@@ -983,7 +1015,7 @@ function updateCamera(dt) {
 // ---------- ループ ----------
 const clock = new THREE.Clock();
 let tripMeters = 0;
-let simTime = 0, frame = 0, fpsT = 0, fpsN = 0, lastEnv = 0, flashT = 0, smokeT = 0;
+let simTime = 0, frame = 0, fpsT = 0, fpsN = 0, lastEnv = 0, flashT = 0, smokeT = 0, tireSmoke = 0;
 function loop() {
   requestAnimationFrame(loop);
   const dt = Math.min(0.05, clock.getDelta());
@@ -1032,6 +1064,10 @@ function loop() {
   if (flashT > 0) { flashT = Math.max(0, flashT - dt * 4); $('flash').style.opacity = (flashT * 0.85).toFixed(3); }
   // 煙（エンジン損傷）
   if (player.dmg.engine < 0.65) { smokeT -= dt; if (smokeT <= 0) { smokeT = 0.08; const p = new THREE.Vector3(0, 1.0, player.sp.L / 2 - 0.8); player.group.localToWorld(p); fx.puff(p.x, p.y, p.z, player.dmg.engine < 0.35); } }
+  if (player.skid > 0.55 && S.weather !== 'rain' && player.speed + player.wheels[2].slip > 6) {
+    tireSmoke -= dt;
+    if (tireSmoke <= 0) { tireSmoke = 0.05; for (const w of player.wheels) if (w.sliding > 0.55) { const p = new THREE.Vector3(w.x, 0.12, w.z - 0.2); player.group.localToWorld(p); fx.puff(p.x, p.y, p.z, false); } }
+  }
   fx.smoke.material.uniforms.uCol.value.set(player.dmg.engine < 0.35 ? 0x2a2a2a : 0x9a9a9a);
   updateCamera(dt);
   if (window.__camOverride) window.__camOverride(camera);
