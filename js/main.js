@@ -422,14 +422,14 @@ function renderTune() {
       const r = document.createElement('input'); r.type = 'range'; lab.htmlFor = r.id = 'tune-' + t.k; r.min = t.min; r.max = t.max; r.step = t.step; r.value = p[t.k];
       const v = document.createElement('span'); v.className = 'val';
       const show = () => { const x = +r.value; v.textContent = (t.step < 1 ? x.toFixed(2) : Math.round(x)) + (t.unit ? ' ' + t.unit : ''); v.classList.toggle('mod', Math.abs(x - d[t.k]) > t.step / 2); };
-      r.oninput = () => { p[t.k] = +r.value; if (t.k === 'mass') player.Iz = p.mass * (player.sp.L ** 2 + player.sp.W ** 2) / 12; show(); $('ps').textContent = Math.round(player.maxPowerPS()); $('modelSpec').textContent = [p.drive, p.gears.length + p.trans, $('ps').textContent + ' PS'].join('  ·  '); };
+      r.oninput = () => { p[t.k] = +r.value; if (t.k === 'mass') player.Iz = p.mass * (player.sp.L ** 2 + player.sp.W ** 2) / 12; show(); $('ps').textContent = Math.round(player.maxPowerPS()); $('modelSpec').textContent = [p.drive, p.cvt ? (p.trans === 'AT' ? 'CVT' : 'マニュアルモード7段') : p.gears.length + p.trans, $('ps').textContent + ' PS'].join('  ·  '); };
       show(); wrap.append(r, v); row.appendChild(wrap);
     }
     box.appendChild(row);
   }
   $('ps').textContent = Math.round(player.maxPowerPS());
   $('modelName').textContent = player.sp.label.split('（')[0];
-  $('modelSpec').textContent = [p.drive, p.gears.length + p.trans, $('ps').textContent + ' PS'].join('  ·  ');
+  $('modelSpec').textContent = [p.drive, p.cvt ? (p.trans === 'AT' ? 'CVT' : 'マニュアルモード7段') : p.gears.length + p.trans, $('ps').textContent + ' PS'].join('  ·  ');
 }
 function toggleMenu() {
   S.menu = !S.menu; $('menu').classList.toggle('hide', !S.menu);
