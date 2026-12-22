@@ -198,7 +198,7 @@ export class BusMode {
     const fx = Math.sin(player.yaw), fz = Math.cos(player.yaw);
     const doorX = player.x + fx * (player.sp.L / 2 - 1.6) + fz * (player.sp.W / 2 + 0.4), doorZ = player.z + fz * (player.sp.L / 2 - 1.6) - fx * (player.sp.W / 2 + 0.4);
     // 乗り心地
-    const ax = Math.abs(player.ax || 0), lat = Math.abs((player.u || 0) * (player.r || 0));
+    const ax = Math.abs(player.rideAx || 0), lat = Math.abs((player.u || 0) * (player.r || 0));
     if (this.onboard.length && (ax > 3.4 || lat > 3.2) && t - (this.cool.jerk || -9) > 3) { this.cool.jerk = t; this.add(-20); ev.push({ t: ax > 3.4 ? '急ブレーキ・急発進！ お客様がよろけました（−20）' : '急ハンドル！ お客様がよろけました（−20）', k: 'warn', always: true }); }
     if (this.door && Math.abs(player.speed) > 1.2) { this.door = false; this.add(-100); ev.push({ t: 'ドアを開けたまま発車しました（−100）', k: 'bad', always: true }); }
     if (st) {

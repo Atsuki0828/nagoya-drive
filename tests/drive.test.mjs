@@ -138,3 +138,37 @@ test('ペダルの踏み加減で加速と制動が変わり、急坂では弱�
   run(a, 1, { down: 0.05 });
   assert.ok(a.u < -0.1);
 });
+
+test('段差で荷重が跳ね上がり、数秒で揺れが収まる。硬いばねは傾きが小さい', () => {
+  const c = vehicle('sedan', 12);
+  run(c, 0.5, {});
+  const calm = c.wheels[0].load;
+  let peak = 0;
+  for (let i = 0; i < 24; i++) { c.wheels[0].road = Math.min(0.05, i * 0.005); c.step(1 / 120, {}); peak = Math.max(peak, c.wheels[0].load); }
+  assert.ok(peak > calm * 1.25 && c.wheels[0].travel > 0.02 && c.rollV > 0);
+  c.wheels[0].road = 0;
+  run(c, 4, {});
+  assert.ok(Math.abs(c.heave) < 0.004 && Math.abs(c.rollV) < 0.002);
+  const lean = spring => { const v = vehicle('sedan', 18); v.perf.spring = spring; run(v, 1.5, { steer: 0.6 }); return v.rollV; };
+  assert.ok(lean(0.6) > lean(1) && lean(1) > lean(2.5) && lean(2.5) > 0);
+});
+
+test('横滑り防止は後輪駆動の空転によるスピンを抑え、切ると流れる', () => {
+  const slide = aid => {
+    const c = vehicle('sports', 12); c.perf.tcs = c.perf.esc = aid;
+    let most = 0;
+    for (let i = 0; i < 480; i++) { c.step(1 / 120, { up: 1, left: true }, true); most = Math.max(most, Math.abs(c.slipAngle)); }
+    return most;
+  };
+  assert.ok(slide('OFF') > 0.5 && slide('ON') < 0.2);
+});
+
+test('サイドブレーキは後輪だけを止め、停車中は車体が震えない', () => {
+  const c = vehicle('sedan', 14);
+  run(c, 0.3, { space: true });
+  assert.ok(c.wheels[2].omega === 0 && c.wheels[0].omega > 20 && c.skid > 0);
+  run(c, 6, { space: true });
+  const z = c.z, h = c.heave;
+  for (let i = 0; i < 240; i++) { c.step(1 / 120, { space: true }); assert.ok(Math.abs(c.heave - h) < 1e-3 && c.speed === 0); }
+  assert.equal(c.z, z);
+});

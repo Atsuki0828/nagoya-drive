@@ -953,12 +953,12 @@ function updateCamera(dt) {
   const fov = driver ? 68 : 60;
   if (camera.fov !== fov) { camera.fov = fov; resize(); }
   if (driver) {
-    player.group.localToWorld(eye.copy(player.eye));
+    player.interior.localToWorld(eye.copy(player.eye));
     camera.position.copy(eye);
     const lead = motion * clamp(player.r * 0.23, -0.14, 0.14);
     headTurn = lerp(headTurn, lead, damp(6));
     const look = player.yaw + headTurn + camOrbit;
-    const pitch = player.slope - motion * player.pitchV * 0.23;
+    const pitch = player.slope - motion * player.pitchV * 0.4;
     camera.lookAt(eye.x + Math.sin(look) * 10, eye.y - 0.6 + pitch * 10, eye.z + Math.cos(look) * 10);
     camInit = true;
     return;
@@ -1093,8 +1093,8 @@ function hud(info, lamps) {
   $('bL').classList.toggle('on', lamps.onL); $('bR').classList.toggle('on', lamps.onR);
   $('gear').textContent = player.gear < 0 ? 'R' : player.gear === 0 ? 'N' : p.cvt && p.trans==='AT' ? 'D' : (p.trans === 'AT' ? 'D' : '') + player.gear;
   $('road').firstElementChild.textContent = R2.name || '—';
-  $('assist').hidden = !(player.tcsOn || player.absOn || keys.space);
-  $('assist').textContent = keys.space ? 'P' : player.absOn ? 'ABS' : 'TCS';
+  $('assist').hidden = !(player.tcsOn || player.absOn || player.escOn || keys.space);
+  $('assist').textContent = keys.space ? 'P' : player.absOn ? 'ABS' : player.escOn ? 'ESC' : 'TCS';
   const D = player.dmg, col = (v) => (v < 0.05 ? '#3a4651' : v < 0.15 ? '#e0a020' : '#ff4a3d');
   $('dF').style.background = col(D.front); $('dR').style.background = col(D.rear); $('dL').style.background = col(D.left); $('dRt').style.background = col(D.right);
   $('dE').textContent = 'エンジン ' + Math.round(D.engine * 100) + '%'; $('dE').style.color = D.engine > 0.8 ? '' : D.engine > 0.4 ? '#e0a020' : '#ff4a3d';

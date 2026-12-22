@@ -217,17 +217,23 @@ export class PlayerCar {
     this.lightsBroken = { head: false, tail: false };
     this.pending = null; this.lastDeform = 0;
     this.height = sp.cab ? 2.77 : Math.max(...sp.top.map(point => point[1]));
-    this.cgHeight = Math.min(1.12, this.height * 0.36);
+    this.cgHeight = sp.perf.cg ?? Math.min(1.12, this.height * 0.36);
     this.Iz = this.perf.mass * (sp.L * sp.L + sp.W * sp.W) / 12;
   }
   place(x, z, yaw, y = 0) {
-    Object.assign(this, { x, z, y, yaw, vx: 0, vz: 0, r: 0, vy: 0, gear: 1, cvtRatio:this.perf.cvt?.[1], rpm: this.perf.idle, throttle: 0, brakeInput: 0, brake: false, steer: 0, blink: null, ax: 0, ay: 0, slope: 0, rollV: 0, pitchV: 0, rollRate: 0, pitchRate: 0, onRoad: true, revHold: 0, blockReverse: false, shiftT: 0, spin: false, airborne: false, tcsOn: false, absOn: false, slipAngle: 0 });
+    Object.assign(this, { x, z, y, yaw, vx: 0, vz: 0, r: 0, vy: 0, gear: 1, cvtRatio:this.perf.cvt?.[1], rpm: this.perf.idle, throttle: 0, brakeInput: 0, brake: false, steer: 0, blink: null, ax: 0, ay: 0, slope: 0, rollV: 0, pitchV: 0, rollRate: 0, pitchRate: 0, onRoad: true, revHold: 0, blockReverse: false, shiftT: 0, spin: false, airborne: false, tcsOn: false, absOn: false, escOn: false, slipAngle: 0, heave: 0, heaveV: 0, tcsCut: 0, rideAx: 0, skid: 0, lastU: 0 });
     this.group.position.set(x, y, z);
     this.group.rotation.set(0, yaw, 0);
     this.body.rotation.set(0, 0, 0);
     this.pending = null;
     this.events.length = 0;
-    for (const w of this.wheels) { w.angle = w.omega = 0; w.pivot.rotation.set(0, 0, 0); }
+    for (const w of this.wheels) { this.resetWheel(w); w.pivot.rotation.set(0, 0, 0); w.pivot.position.y = w.y; }
+    this.body.position.set(0, (this.perf.rideHeight || 0) / 1000, 0);
+    this.interior.position.copy(this.body.position); this.interior.rotation.copy(this.body.rotation);
+  }
+  resetWheel(w) {
+    const m = this.perf.mass * G / 2, f = this.perf.weightF;
+    Object.assign(w, { angle: 0, omega: 0, kappa: 0, slip: 0, sliding: 0, abs: 1, travel: 0, travelV: 0, squeeze: 0, road: 0, load: m * (w.front ? f : 1 - f) });
   }
   get speed() { return Math.hypot(this.vx, this.vz); }
   get u() { return this.vx * Math.sin(this.yaw) + this.vz * Math.cos(this.yaw); }
@@ -355,41 +361,20 @@ export class PlayerCar {
     const sub = Math.max(1, Math.ceil(dt / (1 / 120)));
     const h = dt / sub;
     for (let i = 0; i < sub; i++) {
+      this.followRoad(h);
       this.step(h, inp, wet);
-      // 車体だけをばね・ダンパーで傾ける。左旋回では右側、制動時は前側が沈む。
-      const stiffness = 12 / Math.sqrt(this.height);
-      const roll = clamp(this.ay * this.cgHeight * 0.014, -0.105, 0.105);
-      const pitch = clamp(-this.ax * this.cgHeight * 0.009, -0.06, 0.075);
-      this.rollRate += (stiffness ** 2 * (roll - this.rollV) - 1.45 * stiffness * this.rollRate) * h;
-      this.pitchRate += (stiffness ** 2 * (pitch - this.pitchV) - 1.6 * stiffness * this.pitchRate) * h;
-      this.rollV += this.rollRate * h; this.pitchV += this.pitchRate * h;
       for (const w of this.wheels) w.spin.rotation.x += w.omega * h;
       this.collideWorld();
       traffic.collidePlayer(this);
     }
     if (this.pending && performance.now() - this.lastDeform > 60) { this.lastDeform = performance.now(); this.applyDamage(); }
-    // 高さ・姿勢
-    const sn = Math.sin(this.yaw), cs = Math.cos(this.yaw), sp = this.sp;
-    const s = surfaceAt(this.x, this.z, this.y);
-    let ty = s.y;
-    if (!s.onRoad && this.y > 2.5) ty = this.y; // 高架の外（壁で押し戻される前）
-    this.onRoad = s.onRoad; this.roadEdge = s.e; this.roadS = s.s; this.roadLat = s.lat; this.roadT = [s.tx, s.tz];
-    this.airborne = ty < this.y - 0.8;
-    if (this.airborne) { this.vy -= G * dt; this.y = Math.max(ty, this.y + this.vy * dt); if (this.y === ty) { if (this.vy < -5) this.impact(this.x, this.z, 0, 0, this.perf.mass * -this.vy * 0.3, 0, 0); this.vy = 0; } }
-    else { this.y += (ty - this.y) * Math.min(1, dt * 14); this.vy = 0; }
-    // surfaceAt の戻り値は共有されるため、次の照会の前に値を読み取る。
-    const heightAt = z => {
-      const h = surfaceAt(this.x + sn * z, this.z + cs * z, this.y).y;
-      return Math.abs(h - ty) < 0.3 * sp.wb ? h : ty;
-    };
-    const frontZ = sp.L / 2 - sp.fo;
-    const rise = heightAt(frontZ) - heightAt(frontZ - sp.wb);
-    const slope = Math.atan2(rise, sp.wb);
-    this.slope += ((this.onRoad && ty > 0.15 ? slope : 0) - this.slope) * (1 - Math.exp(-dt * 12));
     this.group.position.set(this.x, this.y, this.z);
-    this.group.rotation.set(0, 0, 0); this.group.rotateY(this.yaw); this.group.rotateX(-slope);
+    this.group.rotation.set(0, 0, 0); this.group.rotateY(this.yaw); this.group.rotateX(-this.slope);
+    this.body.position.y = this.heave + (this.perf.rideHeight || 0) / 1000;
     this.body.rotation.set(this.pitchV, 0, this.rollV);
+    this.interior.position.copy(this.body.position); this.interior.rotation.copy(this.body.rotation);
     for (const w of this.wheels) {
+      w.pivot.position.y = w.y + w.travel;
       w.pivot.rotation.set(0, w.angle, w.camber * w.side);
     }
     this.steerWheel.rotation.z = -this.steer * 12;
@@ -399,6 +384,48 @@ export class PlayerCar {
     }
     this.needles[0].rotation.z = -2.2 + 4.4 * Math.min(1, this.rpm / (1000 * Math.ceil(this.perf.redline / 1000)));
     this.needles[1].rotation.z = -2.2 + 4.4 * Math.min(1, this.speed * 3.6 / 240);
+  }
+  // 車輪ごとの路面高さを調べ、車の基準面（高さと前後の勾配）をなだらかに追従させる。
+  followRoad(dt) {
+    const sn = Math.sin(this.yaw), cs = Math.cos(this.yaw), sp = this.sp;
+    const s = surfaceAt(this.x, this.z, this.y);
+    // surfaceAt の戻り値は共有されるため、次の照会の前に値を読み取る。
+    let ty = s.y;
+    if (!s.onRoad && this.y > 2.5) ty = this.y; // 高架の外（壁で押し戻される前）
+    this.onRoad = s.onRoad; this.roadEdge = s.e; this.roadS = s.s; this.roadLat = s.lat; this.roadT = [s.tx, s.tz];
+    this.airborne = ty < this.y - 0.8;
+    if (this.airborne) {
+      this.vy -= G * dt;
+      this.y = Math.max(ty, this.y + this.vy * dt);
+      if (this.y === ty) {
+        if (this.vy < -5) this.impact(this.x, this.z, 0, 0, this.perf.mass * -this.vy * 0.3, 0, 0);
+        this.vy = 0;
+      }
+      return;
+    }
+    this.vy = 0;
+    // 縁石のような段差は、タイヤの丸みで乗り越える距離をかけて高さが変わる。
+    const reach = 1 - Math.exp(-dt * (1.5 + this.speed / (sp.wr * 0.42)));
+    const ground = [];
+    for (const w of this.wheels) {
+      const px = this.x + sn * w.z + cs * w.x, pz = this.z + cs * w.z - sn * w.x;
+      let y = surfaceAt(px, pz, this.y).y;
+      // 分岐で隣の高さの違う路面を拾わないよう、車の勾配から大きく外れる値は使わない。
+      const plane = ty + this.slope * w.z;
+      if (Math.abs(y - plane) > 0.34) y = plane;
+      const now = this.y + this.slope * w.z + w.road;
+      ground.push(now + (y - now) * reach);
+    }
+    const front = (ground[0] + ground[1]) / 2, rear = (ground[2] + ground[3]) / 2;
+    const k = 1 - Math.exp(-dt * 13), z = this.wheels[0].z, grade = (front - rear) / sp.wb;
+    const dy = (front - grade * z - this.y) * k, ds = (grade - this.slope) * k;
+    // 基準面が動いた分を引き、車体と車輪の実際の高さは変えない。
+    this.y += dy; this.slope += ds;
+    this.heave -= dy; this.pitchV += ds;
+    this.wheels.forEach((w, i) => {
+      w.travel -= dy + ds * w.z;
+      w.road = ground[i] - this.y - this.slope * w.z;
+    });
   }
   collideWorld() {
     const ground = this.y < 2.5;
