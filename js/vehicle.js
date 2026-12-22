@@ -1,7 +1,7 @@
 // 自車: 車両運動（エンジン・変速・タイヤ）・衝突（剛体インパルス）・損傷（変形・部品脱落・ガラス破損）
 import * as THREE from 'three';
 import { SPECS, defaultPerf } from './carspecs.js';
-import { buildCar, wheelGeo, deform } from './carmodel.js';
+import { buildCar, wheelGeo, mergeGeos, deform } from './carmodel.js';
 import { surfaceAt, nearestElevated, M } from './map.js';
 import { driveStep } from './dynamics.js';
 import { clamp } from './util.js';
@@ -62,6 +62,8 @@ export function carMaterials() {
   return {
     badge:new THREE.MeshStandardMaterial({color:0x07377e,metalness:.35,roughness:.19}),
     glass: new THREE.MeshPhysicalMaterial({ color: 0x0c1218, metalness: 0.2, roughness: 0.04, transparent: true, opacity: 0.75, clearcoat: 1, envMapIntensity: 1.6 }),
+    lens: new THREE.MeshPhysicalMaterial({ color: 0xffffff, transparent: true, opacity: 0.16, roughness: 0.03, clearcoat: 1, clearcoatRoughness: 0.02, envMapIntensity: 1.6, depthWrite: false }),
+    dest: new THREE.MeshBasicMaterial({ color: 0xffa640 }),
     mirror: new THREE.MeshStandardMaterial({ color: 0x94b0be, roughness: 0.14, metalness: 0.86, envMapIntensity: 1.25 }),
     glassOpaque: new THREE.MeshStandardMaterial({ color: 0x0b1117, metalness: 0.9, roughness: 0.06 }),
     shattered: new THREE.MeshStandardMaterial({ color: 0xc8d2da, metalness: 0.1, roughness: 0.55, transparent: true, opacity: 0.82 }),
@@ -70,10 +72,12 @@ export function carMaterials() {
     grille: new THREE.MeshStandardMaterial({ color: 0x15171a, roughness: 0.35, metalness: 0.6 }),
     plate: new THREE.MeshStandardMaterial({ map: plate, emissiveMap: plate, color: 0xf1f0e6, roughness: 0.5, emissive: 0xffffff, emissiveIntensity: 0 }),
     tire: new THREE.MeshStandardMaterial({ color: 0x161616, roughness: 0.92 }),
-    rim: new THREE.MeshStandardMaterial({ color: 0xb9bdc3, metalness: 0.9, roughness: 0.28 }),
+    rotor: new THREE.MeshStandardMaterial({ color: 0x6b6e72, metalness: 0.85, roughness: 0.38 }),
+    rim: new THREE.MeshStandardMaterial({ color: 0xb9bdc3, metalness: 0.9, roughness: 0.28, side: THREE.DoubleSide }),
     dial: new THREE.MeshBasicMaterial({ map: dialMap(), color: 0xffffff }),
     needle: new THREE.MeshBasicMaterial({ color: 0xff6547 }),
     interior: new THREE.MeshStandardMaterial({ color: 0x1d1e20, roughness: 0.9 }),
+    pillar: new THREE.MeshStandardMaterial({ color: 0x303133, roughness: 0.95 }),
     seat: new THREE.MeshStandardMaterial({ color: 0x2a2724, roughness: 0.95 }),
     deco: {
       lantern: new THREE.MeshStandardMaterial({ color: 0xfff1c6, emissive: 0xffd27a, emissiveIntensity: 0.4, roughness: 0.4 }),
@@ -82,23 +86,6 @@ export function carMaterials() {
       box: new THREE.MeshStandardMaterial({ color: 0xd8dadd, roughness: 0.35, metalness: 0.65 }),
     },
   };
-}
-
-// ガラスを前・後・左・右に分割
-function splitGlass(geo, sp) {
-  const p = geo.attributes.position, idx = geo.index.array;
-  const parts = { front: [], rear: [], left: [], right: [] };
-  for (let t = 0; t < idx.length; t += 3) {
-    let cx = 0, cz = 0;
-    for (let k = 0; k < 3; k++) { cx += p.getX(idx[t + k]); cz += p.getZ(idx[t + k]); }
-    cx /= 3; cz /= 3;
-    const ws = sp.zones.ws, rw = sp.zones.rw;
-    const key = cz >= ws[0] - 0.02 && Math.abs(cx) < sp.W * 0.42 ? 'front' : (cz <= rw[1] + 0.02 && Math.abs(cx) < sp.W * 0.4) || cz < -sp.L / 2 + 0.3 ? 'rear' : cx > 0 ? 'left' : 'right';
-    parts[key].push(idx[t], idx[t + 1], idx[t + 2]);
-  }
-  const out = {};
-  for (const k in parts) { if (!parts[k].length) continue; const g = new THREE.BufferGeometry(); g.setAttribute('position', p.clone()); g.setIndex(parts[k]); g.computeVertexNormals(); out[k] = g; }
-  return out;
 }
 
 export class PlayerCar {
@@ -112,7 +99,7 @@ export class PlayerCar {
     this.reverseMat = new THREE.MeshStandardMaterial({ color: 0xb3bfca, roughness: 0.22, emissive: 0xe3f6ff, emissiveIntensity: 0 });
     this.headMat = new THREE.MeshStandardMaterial({ color: 0xdfe6ee, metalness: 0.7, roughness: 0.08, emissive: 0xffffff, emissiveIntensity: 0 });
     this.tailMat = new THREE.MeshStandardMaterial({ color: 0x8a0d0d, roughness: 0.2, emissive: 0xff1010, emissiveIntensity: 0 });
-    this.ambLMat = new THREE.MeshStandardMaterial({ color: 0xc87000, roughness: 0.25, emissive: 0xff9000, emissiveIntensity: 0 });
+    this.ambLMat = new THREE.MeshStandardMaterial({ color: 0x9a4c06, roughness: 0.2, emissive: 0xff9000, emissiveIntensity: 0 });
     this.ambRMat = this.ambLMat.clone();
     this.type = null; this.perf = null;
     this.events = [];
@@ -134,40 +121,73 @@ export class PlayerCar {
     this.meshes = [];
     const reg = (me) => { if (me) this.meshes.push(me); return me; };
     reg(add(car.geos.paint, this.paint));
+    if (car.geos.lens) reg(add(car.geos.lens, M2.lens, false));
+    if (car.geos.dest) reg(add(car.geos.dest, M2.dest, false));
+    if (car.geos.glassD) reg(add(car.geos.glassD, M2.glassOpaque, false));
     if(car.geos.silver) reg(add(car.geos.silver,M2.rim));
     if(car.geos.badge) reg(add(car.geos.badge,M2.badge));
     this.glass = {};
-    if (car.geos.glass) { const gl = splitGlass(car.geos.glass, this.sp); for (const k in gl) this.glass[k] = reg(add(gl[k], M2.glass, false)); }
+    if (car.geos.glass) { const gl = car.glassParts; for (const k in gl) this.glass[k] = reg(add(gl[k], M2.glass, false)); }
     for (const [k, m] of [['trim', M2.trim], ['grille', M2.grille], ['plate', M2.plate], ['dark', M2.dark], ['head', this.headMat], ['reverse', this.reverseMat], ['tail', this.tailMat], ['ambL', this.ambLMat], ['ambR', this.ambRMat]]) reg(add(car.geos[k], m, k === 'dark' || k === 'trim'));
     if (car.geos.deco) reg(add(car.geos.deco, this.sp.deco ? M2.deco[this.sp.deco] : M2.deco.box));
     this.parts = {};
     for (const [k, geo] of Object.entries(car.detach)) {
       if (!geo) continue;
-      const mat = k.startsWith('mirror') ? [this.paint, M2.trim, M2.mirror] : this.paint;
+      const named = { paint: this.paint, silver: M2.rim, ...M2 };
+      const mat = geo.userData.mats ? geo.userData.mats.map(m => named[m]) : k.startsWith('mirror') ? [this.paint, M2.trim, M2.mirror] : this.paint;
       this.parts[k] = { mesh: reg(add(geo, mat)), on: true };
     }
     // ホイール
-    const wg = wheelGeo(this.sp.wr, this.sp.tw, true, type==="crosstrek");
+    const wg = wheelGeo(this.sp.wr, this.sp.tw, true, this.sp.rim);
     this.wheels = car.wheels.map((w) => {
       const pivot = new THREE.Group(); pivot.position.set(w.x, w.y, w.z);
       const spin = new THREE.Group(); pivot.add(spin);
       const t = new THREE.Mesh(wg.tire, M2.tire), r = new THREE.Mesh(wg.rim, M2.rim);
       t.castShadow = true; r.castShadow = true;
       if (w.side < 0) { t.rotation.y = Math.PI; r.rotation.y = Math.PI; }
-      const disc = new THREE.Mesh(new THREE.CylinderGeometry(w.r * 0.6, w.r * 0.6, this.sp.tw * 0.53, 24), M2.grille);
-      disc.rotation.z = Math.PI / 2;
-      spin.add(t, r, disc); this.group.add(pivot);
+      // ブレーキの円盤は車輪と一緒に回り、つかむ部品は回らない。
+      const inside = -w.side * this.sp.tw * 0.1, big = w.r * (w.front ? 0.47 : 0.44);
+      const disc = new THREE.Mesh(new THREE.CylinderGeometry(big, big, 0.022, 32).rotateZ(Math.PI / 2).translate(inside, 0, 0), M2.rotor);
+      const back = new THREE.Mesh(new THREE.CylinderGeometry(w.r * 0.6, w.r * 0.6, 0.02, 28).rotateZ(Math.PI / 2).translate(-w.side * this.sp.tw * 0.36, 0, 0), M2.dark);
+      const caliper = new THREE.Mesh(new THREE.BoxGeometry(0.07, w.r * 0.36, w.r * 0.2).translate(inside, 0, (w.front ? -1 : 1) * big * 0.84), type === 'sports' ? M2.needle : M2.grille);
+      pivot.add(caliper);
+      spin.add(t, r, disc, back); this.group.add(pivot);
       return { ...w, pivot, spin, toe: 0, camber: 0, on: true };
     });
     // 室内
     this.interior = new THREE.Group();
     const sp = this.sp, I = M2.interior;
     const ib = (w, h, d, x, y, z, m = I, rx = 0) => { const me = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); me.position.set(x, y, z); me.rotation.x = rx; this.interior.add(me); return me; };
-    const zDash = sp.zones.ws[0] - 0.12, yBelt = sp.cab ? 1.2 : type === 'bus' ? 1.32 : Math.min(1.06, sp.belt[2][1]);
+    const cab = car.cabin, zDash = cab.ws[0] + (cab.ws[1] - cab.ws[0]) * 0.28, yBelt = sp.cab ? 1.2 : type === 'bus' ? 1.32 : Math.min(1.06, cab.belt(zDash));
     this.seatY = yBelt - 0.05;
     ib(sp.W - 0.2, 0.22, 0.5, 0, yBelt - 0.02, zDash, I, -0.08);
-    for (const sx of [-1, 1]) { ib(0.5, 0.12, 0.5, sx * 0.38, yBelt - 0.42, zDash - 0.85, M2.seat); ib(0.5, 0.65, 0.12, sx * 0.38, yBelt - 0.08, zDash - 1.12, M2.seat, -0.15); }
-    if (sp.L > 4 && !sp.cab) ib(sp.W - 0.48, 0.5, 0.15, 0, yBelt - 0.205, zDash - 1.74, M2.seat, -0.12);
+    // 座面・背もたれ・頭の支えを丸みのある形で作る
+    const cushions = [];
+    const soft = (w, h, d, x, y, z, rx = 0) => {
+      const g = new THREE.SphereGeometry(1, 16, 12), p = g.attributes.position, f = v => Math.sign(v) * Math.abs(v) ** 0.42;
+      for (let i = 0; i < p.count; i++) p.setXYZ(i, f(p.getX(i)) * w / 2, f(p.getY(i)) * h / 2, f(p.getZ(i)) * d / 2);
+      g.computeVertexNormals();
+      cushions.push(g.rotateX(rx).translate(x, y, z));
+    };
+    const seat = (x, z, w = 0.5) => { soft(w, 0.16, 0.52, x, yBelt - 0.44, z); soft(w, 0.66, 0.15, x, yBelt - 0.1, z - 0.27, -0.2); soft(Math.min(0.27, w), 0.19, 0.11, x, yBelt + 0.3, z - 0.36, -0.12); };
+    for (const sx of [-1, 1]) seat(sx * 0.38, zDash - 0.85);
+    const last = type === 'bus' ? cab.rw[0] + 0.75 : (cab.rw[0] + cab.rw[1]) / 2 + 0.66; // 頭の支えが後ろの窓に当たらない位置
+    if (type === 'bus') for (let z = zDash - 2.6; z > last; z -= 0.86) { for (const sx of [-1, 1]) if (z < 0 || sx < 0) seat(sx * 0.82, z, 0.8); }
+    else if (!sp.cab && type !== 'sports') for (let z = zDash - 1.72; z > last - 0.35; z -= 0.92) for (const x of [-0.42, 0, 0.42]) seat(x, Math.max(z, last), 0.44);
+    this.interior.add(new THREE.Mesh(mergeGeos(cushions), M2.seat));
+    // 運転席から見える窓の柱と天井の縁
+    const inner = 1 / Math.min(0.96, (cab.half(zDash - 0.7) - 0.05) / (sp.W / 2)), frame = [];
+    const bar = (a, b, r) => { const A = new THREE.Vector3(...a), v = new THREE.Vector3(...b).sub(A), g = new THREE.CylinderGeometry(r, r, v.length(), 8); g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), v.clone().normalize())); frame.push(g.translate(...A.addScaledVector(v, 0.5).toArray())); };
+    const lo = cab.cowl, up = cab.roof, thick = type === 'bus' ? 0.05 : 0.032;
+    for (const m of [1, -1]) {
+      bar([(lo[0] - 0.05) * inner * m, lo[1], lo[2] - 0.03], [(up[0] - 0.03) * inner * m, up[1] - 0.02, up[2] - 0.02], thick);
+      bar([(up[0] - 0.03) * inner * m, up[1] - 0.02, up[2]], [(up[0] - 0.03) * inner * m, up[1] - 0.02, zDash - 1.3], thick);
+      if (!sp.cab && type !== 'bus') bar([(up[0] - 0.02) * inner * m, up[1] - 0.02, zDash - 1.05], [(cab.half(zDash - 1.1) - 0.08) * inner * m, yBelt - 0.05, zDash - 1.1], 0.045);
+    }
+    bar([-up[0] * inner, up[1] + 0.005, up[2] - 0.02], [up[0] * inner, up[1] + 0.005, up[2] - 0.02], thick * 0.9);
+    frame.push(new THREE.BoxGeometry(up[0] * 2 * inner, 0.02, up[2] - zDash + 1.5).translate(0, up[1] + 0.03, (up[2] + zDash - 1.5) / 2));
+    this.frame = new THREE.Mesh(mergeGeos(frame), M2.pillar);
+    this.frame.visible = false; this.interior.add(this.frame);
     // ダッシュボード下と左右の内張りで、足元から路面が見えないようにする。
     ib(sp.W - 0.08, 0.62, 0.43, 0, yBelt - 0.31, zDash);
     ib(sp.W - 0.08, 0.045, 1.28, 0, yBelt - 0.58, zDash - 0.48);
@@ -209,14 +229,14 @@ export class PlayerCar {
     crown.position.y = 0.18; this.steerWheel.add(crown);
     this.interior.add(this.steerWheel);
     // 専用外板の幅に内張りを収める
-    if(type==='crosstrek') this.interior.scale.x=.899;
+    this.interior.scale.x = Math.min(0.96, (cab.half(zDash - 0.7) - 0.05) / (sp.W / 2));
     this.group.add(this.interior);
     this.eye = new THREE.Vector3(-0.38, yBelt + (type === 'sports' ? 0.235 : type === 'bus' ? 0.68 : sp.cab ? 0.53 : type === 'sedan' || type === 'police' || type === 'crosstrek' ? 0.28 : 0.43), zDash - 0.85);
     // 状態
     this.dmg = { front: 0, rear: 0, left: 0, right: 0, engine: 1, total: 0 };
     this.lightsBroken = { head: false, tail: false };
     this.pending = null; this.lastDeform = 0;
-    this.height = sp.cab ? 2.77 : Math.max(...sp.top.map(point => point[1]));
+    this.height = sp.cab ? 2.77 : cab.height;
     this.cgHeight = sp.perf.cg ?? Math.min(1.12, this.height * 0.36);
     this.Iz = this.perf.mass * (sp.L * sp.L + sp.W * sp.W) / 12;
   }
@@ -318,12 +338,14 @@ export class PlayerCar {
     const D = this.dmg;
     const zone = c.z > sp.L / 2 - 0.9 ? 'front' : c.z < -sp.L / 2 + 0.8 ? 'rear' : c.x > 0 ? 'left' : 'right';
     D[zone] += P.depth; D.total += P.depth;
+    // へこんだ外板から内張りが突き出ないように、室内の幅も縮める。
+    if (zone === 'left' || zone === 'right') this.interior.scale.x = Math.max(0.62, this.interior.scale.x - P.depth * 0.9);
     if (zone === 'front') D.engine = clamp(1 - D.front * 1.6, 0.15, 1);
     // 部品の脱落
     const drop = (k, cond) => { const pt = this.parts[k]; if (pt && pt.on && cond) { pt.on = false; this.detach(pt.mesh, d); } };
     drop('bumperF', D.front > 0.2 || (zone === 'front' && P.depth > 0.14));
     drop('bumperR', D.rear > 0.2 || (zone === 'rear' && P.depth > 0.14));
-    const zM = sp.zones.ws[0];
+    const zM = this.car.cabin.ws[0];
     drop('mirrorL', c.x > 0 && Math.abs(c.z - zM) < 0.9 && P.depth > 0.03);
     drop('mirrorR', c.x < 0 && Math.abs(c.z - zM) < 0.9 && P.depth > 0.03);
     // ガラス
@@ -363,7 +385,7 @@ export class PlayerCar {
     for (let i = 0; i < sub; i++) {
       this.followRoad(h);
       this.step(h, inp, wet);
-      for (const w of this.wheels) w.spin.rotation.x += w.omega * h;
+      for (const w of this.wheels) { w.spin.rotation.x += w.omega * h; this.bump = Math.max(this.bump || 0, Math.abs(w.travelV)); }
       this.collideWorld();
       traffic.collidePlayer(this);
     }
@@ -378,7 +400,7 @@ export class PlayerCar {
       w.pivot.rotation.set(0, w.angle, w.camber * w.side);
     }
     this.steerWheel.rotation.z = -this.steer * 12;
-    if (this.interior.visible && this.tachLimit !== this.perf.redline) {
+    if (this.tachLimit !== this.perf.redline) {
       this.tachLimit = this.perf.redline;
       this.tach.map = dialMap(this.tachLimit, this.tach.map);
     }

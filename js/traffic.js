@@ -24,17 +24,18 @@ export class Traffic {
     this.inst = {}; this.geos = {};
     for (const t of TYPES) {
       const c = buildCar(t, false); this.geos[t] = c;
-      const g = c.geos, wg = wheelGeo(c.sp.wr, c.sp.tw, false);
+      const g = c.geos, wg = wheelGeo(c.sp.wr, c.sp.tw, false, c.sp.rim);
       const wheelT = [], wheelR = [];
       for (const w of c.wheels) { const a = wg.tire.clone(), b = wg.rim.clone(); if (w.side < 0) { a.rotateY(Math.PI); b.rotateY(Math.PI); } a.translate(w.x, w.y, w.z); b.translate(w.x, w.y, w.z); wheelT.push(a); wheelR.push(b); }
       const parts = {
         paint: [mergeGeos([g.paint, c.detach.bumperF, c.detach.bumperR, c.detach.mirrorL, c.detach.mirrorR]), this.paint, true],
-        glass: [g.glass, mats.glassOpaque, false],
+        glass: [mergeGeos([g.glass, g.glassD]), mats.glassOpaque, false],
         dark: [mergeGeos([g.trim, g.grille, g.dark, ...wheelT]), mats.trim, false],
-        light: [mergeGeos([g.plate, ...wheelR]), this.light, false],
+        light: [mergeGeos([g.plate, g.silver, g.reverse, ...wheelR]), this.light, false],
         head: [g.head, this.headMat, false],
         tail: [g.tail, this.lamp, true], ambL: [g.ambL, this.lamp, true], ambR: [g.ambR, this.lamp, true],
       };
+      if (g.dest) parts.dest = [g.dest, mats.dest, false];
       if (g.deco) parts.deco = [g.deco, c.sp.deco === 'lightbar' ? this.lamp : c.sp.deco ? mats.deco[c.sp.deco] : mats.deco.box, c.sp.deco === 'lightbar'];
       const cap = CAP[t], M2 = {};
       for (const k in parts) {
@@ -458,8 +459,8 @@ export class Traffic {
     const add = (geo, m) => { if (!geo) return; const gg = geo.clone(); geos.push(gg); const me = new THREE.Mesh(gg, m); me.castShadow = true; grp.add(me); };
     add(mergeGeos([g.paint, c.detach.bumperF, c.detach.bumperR, c.detach.mirrorL, c.detach.mirrorR]), mat);
     add(g.glass, this.mats.shattered); add(g.trim, this.mats.trim); add(g.grille, this.mats.grille); add(g.dark, this.mats.dark); add(g.plate, this.mats.plate);
-    add(g.head, this.headMat); add(g.tail, this.mats.trim); add(g.deco, c.sp.deco ? this.mats.deco[c.sp.deco] : this.mats.deco.box);
-    const wg = wheelGeo(c.sp.wr, c.sp.tw, false);
+    add(g.silver, this.mats.rim); add(g.reverse, this.mats.rim); add(g.dest, this.mats.dest); add(g.glassD, this.mats.shattered); add(g.head, this.headMat); add(g.tail, this.mats.trim); add(g.deco, c.sp.deco ? this.mats.deco[c.sp.deco] : this.mats.deco.box);
+    const wg = wheelGeo(c.sp.wr, c.sp.tw, false, c.sp.rim);
     for (const w of c.wheels) { const t = new THREE.Mesh(wg.tire, this.mats.tire), r = new THREE.Mesh(wg.rim, this.mats.rim); for (const m of [t, r]) { m.position.set(w.x, w.y, w.z); if (w.side < 0) m.rotation.y = Math.PI; grp.add(m); } }
     grp.userData.geos = geos;
     v.wreckGroup = grp; this.scene.add(grp);

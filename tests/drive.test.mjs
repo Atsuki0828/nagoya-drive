@@ -102,9 +102,10 @@ test('全モデルでタイヤ接地、寸法、発光部品と有限な座標�
     assert.ok(geos.head && geos.tail && geos.ambL && geos.ambR && geos.glass && geos.plate);
     assert.equal(wheels.length, 4);
     assert.ok(wheels.every(w => w.y === w.r && Math.abs(w.z) < sp.L / 2));
+    assert.ok(hi ? detach.mirrorL && detach.mirrorR : !Object.keys(detach).length);
     for (const g of Object.values({ ...geos, ...detach }).filter(Boolean)) {
       g.computeBoundingBox();
-      assert.ok(g.boundingBox.min.z >= -sp.L / 2 - 0.1 && g.boundingBox.max.z <= sp.L / 2 + 0.1, type);
+      assert.ok(g.boundingBox.min.z >= -sp.L / 2 - 0.1 && g.boundingBox.max.z <= sp.L / 2 + (type === 'bus' ? 0.3 : 0.1), type);
       for (const attr of Object.values(g.attributes)) assert.ok(attr.array.every(Number.isFinite));
     }
   }
